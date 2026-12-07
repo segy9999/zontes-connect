@@ -1,6 +1,14 @@
 /// Bluetooth: فتح/قفل، صندوق، غطاء خزان، إيجاد الدراجة، إضاءة، جهد البطارية.
+class BikeCommandException implements Exception {
+  BikeCommandException(this.code);
+
+  final String code;
+}
+
 abstract class BikeControlClient {
   Future<void> pairFromQrPayload(String qrPayload, {String? pin6});
+
+  Future<void> connect();
 
   Future<void> unlock();
   Future<void> lock();
@@ -26,6 +34,9 @@ class BikeTelemetry {
 class StubBikeControlClient implements BikeControlClient {
   @override
   Future<void> pairFromQrPayload(String qrPayload, {String? pin6}) async {}
+
+  @override
+  Future<void> connect() async {}
 
   @override
   Future<void> unlock() async {}

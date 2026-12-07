@@ -1,17 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
-import 'package:zontes_connect/core/protocol/bike_control_client.dart';
+import 'package:zontes_connect/core/platform/device_permissions.dart';
+import 'package:zontes_connect/core/protocol/ble_bike_client.dart';
 import 'package:zontes_connect/core/protocol/map_wifi_client.dart';
 import 'package:zontes_connect/core/storage/credentials_store.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/about/about_screen.dart';
 import 'package:zontes_connect/features/bike_control/bike_control_screen.dart';
-import 'package:zontes_connect/features/history/history_screen.dart';
 import 'package:zontes_connect/features/home/home_screen.dart';
 import 'package:zontes_connect/features/map_wifi/map_wifi_screen.dart';
 import 'package:zontes_connect/features/ride/ride_connect_screen.dart';
 import 'package:zontes_connect/features/settings/settings_screen.dart';
-import 'package:zontes_connect/services/scooter_remote.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -21,27 +20,20 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
-  final _remote = ScooterRemote();
   var _tab = 0;
 
   @override
   void initState() {
     super.initState();
-    _remote.load();
-  }
-
-  @override
-  void dispose() {
-    _remote.dispose();
-    super.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      requestDevicePermissions();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final lang = ZcLang.of(context);
-    return RemoteScope(
-      remote: _remote,
-      child: Scaffold(
+    return Scaffold(
         backgroundColor: ZcColors.bg,
         drawer: const _AppDrawer(),
         body: SafeArea(
@@ -53,7 +45,6 @@ class _MainShellState extends State<MainShell> {
                   index: _tab,
                   children: const [
                     HomeScreen(),
-                    HistoryScreen(),
                     SettingsScreen(),
                     AboutScreen(),
                   ],
@@ -61,14 +52,13 @@ class _MainShellState extends State<MainShell> {
               ),
               _Nav(
                 index: _tab,
-                labels: [lang.t('navHome'), lang.t('navHistory'), lang.t('navSettings'), lang.t('navAbout')],
-                icons: const [Icons.home_rounded, Icons.history_rounded, Icons.settings_rounded, Icons.info_outline_rounded],
+                labels: [lang.t('navHome'), lang.t('navSettings'), lang.t('navAbout')],
+                icons: const [Icons.home_rounded, Icons.settings_rounded, Icons.info_outline_rounded],
                 onTap: (index) => setState(() => _tab = index),
               ),
             ],
           ),
         ),
-      ),
     );
   }
 }
@@ -169,7 +159,7 @@ class _AppDrawer extends StatelessWidget {
               onTap: () {
                 Navigator.pop(context);
                 Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => BikeControlScreen(client: StubBikeControlClient(), store: CredentialsStore())),
+                  MaterialPageRoute(builder: (_) => BikeControlScreen(client: zontesBike, store: CredentialsStore())),
                 );
               },
             ),

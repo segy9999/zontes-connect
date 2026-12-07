@@ -1,11 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zontes_connect/core/protocol/bike_control_client.dart';
+import 'package:zontes_connect/core/protocol/ble_bike_client.dart';
 
 enum LinkState { disconnected, connecting, connected, error }
 
 enum ScooterPower { off, starting, running, stopping }
 
-enum DashStyle { digital, round, hud, minimal, photo }
+enum DashStyle { vice, berlint, carbon, horizon, orbit, bars, radar, photo }
+
+extension DashStyleNames on DashStyle {
+  static DashStyle parse(String? name) {
+    return switch (name) {
+      'digital' => DashStyle.vice,
+      'round' || 'hud' => DashStyle.berlint,
+      'minimal' => DashStyle.carbon,
+      _ => DashStyle.values.asNameMap()[name ?? ''] ?? DashStyle.vice,
+    };
+  }
+}
 
 class RideLog {
   const RideLog({required this.start, required this.seconds});
@@ -15,9 +28,9 @@ class RideLog {
 }
 
 class ScooterRemote extends ChangeNotifier {
-  LinkState link = LinkState.connected;
+  LinkState link = LinkState.disconnected;
   ScooterPower power = ScooterPower.off;
-  DashStyle dash = DashStyle.digital;
+  DashStyle dash = DashStyle.vice;
   String? photoPath;
   double photoScale = 1;
   final rides = <RideLog>[];
@@ -26,32 +39,62 @@ class ScooterRemote extends ChangeNotifier {
   static const speed = 0;
   static const rangeKm = 120;
 
+  String? lastError;
   int _token = 0;
   DateTime? _rideStart;
+  final BleBikeControlClient _bike;
+
+  ScooterRemote({BleBikeControlClient? bike}) : _bike = bike ?? zontesBike {
+    _bike.addListener(_onBikeLink);
+  }
 
   static const _dashKey = 'zc_remote_dash';
   static const _photoKey = 'zc_remote_photo';
   static const _scaleKey = 'zc_remote_scale';
-  static const _linkKey = 'zc_remote_link';
   static const _ridesKey = 'zc_remote_rides';
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
-    dash = DashStyle.values.asNameMap()[prefs.getString(_dashKey) ?? ''] ?? DashStyle.digital;
+    dash = DashStyleNames.parse(prefs.getString(_dashKey));
     photoPath = prefs.getString(_photoKey);
     photoScale = prefs.getDouble(_scaleKey) ?? 1;
-    link = LinkState.values.asNameMap()[prefs.getString(_linkKey) ?? ''] ?? LinkState.connected;
+    link = LinkState.disconnected;
     rides
       ..clear()
       ..addAll(_readRides(prefs.getString(_ridesKey)));
     notifyListeners();
   }
 
-  Future<void> setLink(LinkState value) async {
-    link = value;
+  bool get canStart => link == LinkState.connected && _bike.isConnected;
+
+  void _onBikeLink() {
+    if (_bike.isConnected || link != LinkState.connected) return;
+    link = LinkState.disconnected;
+    if (power != ScooterPower.off) {
+      power = ScooterPower.off;
+      _token++;
+      _rideStart = null;
+    }
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_linkKey, value.name);
+  }
+
+  Future<void> connectScooter() async {
+    if (link == LinkState.connecting) return;
+    if (link == LinkState.connected && _bike.isConnected) return;
+    link = LinkState.connecting;
+    lastError = null;
+    notifyListeners();
+    try {
+      await _bike.connect();
+      link = LinkState.connected;
+    } on BikeCommandException catch (error) {
+      lastError = error.code;
+      link = LinkState.error;
+    } catch (_) {
+      lastError = 'noReply';
+      link = LinkState.error;
+    }
+    notifyListeners();
   }
 
   Future<void> setDash(DashStyle value) async {
@@ -84,19 +127,38 @@ class ScooterRemote extends ChangeNotifier {
   Future<void> togglePower() async {
     if (power == ScooterPower.starting || power == ScooterPower.stopping) return;
     final token = ++_token;
+    lastError = null;
     if (power == ScooterPower.off) {
       power = ScooterPower.starting;
       notifyListeners();
-      await Future<void>.delayed(const Duration(milliseconds: 900));
+      try {
+        await _bike.unlock();
+      } on BikeCommandException catch (error) {
+        if (token != _token) return;
+        power = ScooterPower.off;
+        lastError = error.code;
+        link = _bike.isConnected ? LinkState.connected : LinkState.error;
+        notifyListeners();
+        return;
+      }
       if (token != _token) return;
       power = ScooterPower.running;
+      link = LinkState.connected;
       _rideStart = DateTime.now();
       notifyListeners();
       return;
     }
     power = ScooterPower.stopping;
     notifyListeners();
-    await Future<void>.delayed(const Duration(milliseconds: 900));
+    try {
+      await _bike.lock();
+    } on BikeCommandException catch (error) {
+      if (token != _token) return;
+      power = ScooterPower.running;
+      lastError = error.code;
+      notifyListeners();
+      return;
+    }
     if (token != _token) return;
     final start = _rideStart;
     power = ScooterPower.off;
@@ -108,6 +170,12 @@ class ScooterRemote extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  Future<void> openFuelCap() => _bike.openFuelCap();
+
+  Future<void> openTrunk() => _bike.openTrunk();
+
+  Future<void> findScooter() => _bike.findInParkingLot();
 
   Future<void> _saveRides() async {
     final prefs = await SharedPreferences.getInstance();
@@ -127,6 +195,12 @@ class ScooterRemote extends ChangeNotifier {
       list.add(RideLog(start: DateTime.fromMillisecondsSinceEpoch(start), seconds: seconds));
     }
     return list;
+  }
+
+  @override
+  void dispose() {
+    _bike.removeListener(_onBikeLink);
+    super.dispose();
   }
 }
 

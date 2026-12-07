@@ -6,10 +6,11 @@ import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/services/scooter_remote.dart';
 
 class PowerButton extends StatefulWidget {
-  const PowerButton({super.key, required this.power, required this.onPressed});
+  const PowerButton({super.key, required this.power, required this.onPressed, this.enabled = true});
 
   final ScooterPower power;
   final VoidCallback onPressed;
+  final bool enabled;
 
   @override
   State<PowerButton> createState() => _PowerButtonState();
@@ -30,7 +31,9 @@ class _PowerButtonState extends State<PowerButton> with SingleTickerProviderStat
     final hot = widget.power == ScooterPower.running || widget.power == ScooterPower.starting;
     return GestureDetector(
       onTap: widget.onPressed,
-      child: SizedBox(
+      child: Opacity(
+        opacity: widget.enabled ? 1 : 0.38,
+        child: SizedBox(
         width: 210,
         height: 210,
         child: AnimatedBuilder(
@@ -67,6 +70,7 @@ class _PowerButtonState extends State<PowerButton> with SingleTickerProviderStat
             );
           },
         ),
+        ),
       ),
     );
   }
@@ -97,19 +101,22 @@ class _RingPainter extends CustomPainter {
 }
 
 class StatusPill extends StatelessWidget {
-  const StatusPill({super.key, required this.power});
+  const StatusPill({super.key, required this.power, required this.linked});
 
   final ScooterPower power;
+  final bool linked;
 
   @override
   Widget build(BuildContext context) {
     final lang = ZcLang.of(context);
-    final (label, color) = switch (power) {
-      ScooterPower.off => (lang.t('ready'), ZcColors.ok),
-      ScooterPower.starting => (lang.t('starting'), ZcColors.orange),
-      ScooterPower.running => (lang.t('running'), ZcColors.cyan),
-      ScooterPower.stopping => (lang.t('stopping'), ZcColors.purple),
-    };
+    final (label, color) = !linked
+        ? (lang.t('needBt'), ZcColors.sub)
+        : switch (power) {
+            ScooterPower.off => (lang.t('ready'), ZcColors.ok),
+            ScooterPower.starting => (lang.t('starting'), ZcColors.orange),
+            ScooterPower.running => (lang.t('running'), ZcColors.cyan),
+            ScooterPower.stopping => (lang.t('stopping'), ZcColors.purple),
+          };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(

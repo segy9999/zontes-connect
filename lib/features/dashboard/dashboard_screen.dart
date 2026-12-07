@@ -39,12 +39,13 @@ class DashboardScreen extends StatelessWidget {
                 physics: const NeverScrollableScrollPhysics(),
                 mainAxisSpacing: 12,
                 crossAxisSpacing: 12,
-                childAspectRatio: 1.35,
+                childAspectRatio: 1.8,
                 children: [
                   for (final style in DashStyle.values)
                     DashPreview(
                       style: style,
                       selected: remote.dash == style,
+                      compact: false,
                       photoPath: remote.photoPath,
                       photoScale: remote.photoScale,
                       onTap: () => remote.setDash(style),

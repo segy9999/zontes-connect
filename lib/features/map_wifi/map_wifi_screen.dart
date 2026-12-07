@@ -51,13 +51,13 @@ class _MapWifiScreenState extends State<MapWifiScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('QR بيانات الخريطة / Wi‑Fi')),
+      appBar: AppBar(title: const Text('كود الشاشة الرئيسية')),
       body: Column(
         children: [
           const Padding(
             padding: EdgeInsets.all(16),
             child: Text(
-              'امسح QR على الشاشة الرئيسية للدراجة. إن ظهر QRان (Android/iOS) اختر iOS.',
+              'كود الشاشة الرئيسية فيه واي فاي الشاشة: كار بلاي، الخريطة، وشكل العداد. لو ظاهر كودان اختَر iOS. كود Setting › Information للفتح والقفل فقط.',
             ),
           ),
           Expanded(

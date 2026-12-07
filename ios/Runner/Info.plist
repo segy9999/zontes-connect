@@ -29,15 +29,20 @@
 	<key>NSCameraUsageDescription</key>
 	<string>مسح QR شاشة الاسكوتر وQR التحكم</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>الاتصال بقفل الدراجة عبر البلوتوث</string>
+	<string>بلوتوث السكوتر: تشغيل وإيقاف وفتح الشنطة والتانك وزمارة لقي السكوتر</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>الاتصال بقفل الدراجة عبر البلوتوث</string>
+	<string>بلوتوث السكوتر: تشغيل وإيقاف وفتح الشنطة والتانك وزمارة لقي السكوتر</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>مطلوب للاتصال بواي فاي الشاشة</string>
+	<string>المكان مطلوب عشان الآيفون يلاقي واي فاي شاشة السكوتر</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>الاتصال بشاشة الاسكوتر على الشبكة المحلية</string>
+	<string>واي فاي الشاشة: كار بلاي والخريطة وشكل العداد على شبكة السكوتر</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>اختيار صورة خلفية العداد</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>App-Prefs</string>
+		<string>prefs</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

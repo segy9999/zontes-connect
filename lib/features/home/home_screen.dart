@@ -2,12 +2,27 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
+import 'package:zontes_connect/core/protocol/bike_control_client.dart';
 import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
+import 'package:zontes_connect/features/carplay/carplay_screen.dart';
 import 'package:zontes_connect/features/dashboard/dashboard_screen.dart';
 import 'package:zontes_connect/features/dashboard/dash_preview.dart';
 import 'package:zontes_connect/features/home/power_button.dart';
 import 'package:zontes_connect/services/scooter_remote.dart';
+
+String _dashName(DashStyle style) {
+  return switch (style) {
+    DashStyle.vice => 'Vice Glass',
+    DashStyle.berlint => 'Berlint',
+    DashStyle.carbon => 'Carbon Sport',
+    DashStyle.horizon => 'Horizon',
+    DashStyle.orbit => 'Orbit',
+    DashStyle.bars => 'Bars',
+    DashStyle.radar => 'Radar',
+    DashStyle.photo => 'صورتي',
+  };
+}
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -19,18 +34,33 @@ class HomeScreen extends StatelessWidget {
     return ListenableBuilder(
       listenable: remote,
       builder: (context, _) {
-        const styles = [DashStyle.digital, DashStyle.round, DashStyle.hud, DashStyle.minimal];
         return Stack(
           children: [
             const Positioned.fill(child: CustomPaint(painter: _StagePainter())),
             ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
           children: [
-            _Header(link: remote.link),
+            _Header(link: remote.link, onBluetooth: remote.connectScooter),
             const SizedBox(height: 12),
             const _Hero(),
-            Center(child: PowerButton(power: remote.power, onPressed: remote.togglePower)),
-            Center(child: StatusPill(power: remote.power)),
+            Center(
+              child: PowerButton(
+                power: remote.power,
+                enabled: remote.canStart,
+                onPressed: () async {
+                  if (!remote.canStart) {
+                    await remote.connectScooter();
+                    if (!context.mounted || remote.lastError == null) return;
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t(remote.lastError!))));
+                    return;
+                  }
+                  await remote.togglePower();
+                  if (!context.mounted || remote.lastError == null) return;
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t(remote.lastError!))));
+                },
+              ),
+            ),
+            Center(child: StatusPill(power: remote.power, linked: remote.canStart)),
             const SizedBox(height: 16),
             Row(
               children: [
@@ -40,7 +70,7 @@ class HomeScreen extends StatelessWidget {
                     color: ZcColors.orange,
                     title: lang.t('openTank'),
                     subtitle: lang.t('fuelTank'),
-                    message: lang.t('simTank'),
+                    onSend: remote.openFuelCap,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -50,10 +80,22 @@ class HomeScreen extends StatelessWidget {
                     color: ZcColors.purple,
                     title: lang.t('openTrunk'),
                     subtitle: lang.t('storageBox'),
-                    message: lang.t('simTrunk'),
+                    onSend: remote.openTrunk,
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 12),
+            _FindCard(
+              title: lang.t('findScooter'),
+              subtitle: lang.t('findSub'),
+              onSend: remote.findScooter,
+            ),
+            const SizedBox(height: 12),
+            _CarPlayCard(
+              title: lang.t('carplay'),
+              subtitle: lang.t('dashWifi'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CarPlayScreen())),
             ),
             const SizedBox(height: 16),
             DecoratedBox(
@@ -69,21 +111,38 @@ class HomeScreen extends StatelessWidget {
                     _DashHeader(onOpen: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DashboardScreen()))),
                     const SizedBox(height: 8),
                     SizedBox(
-                      height: 86,
-                      child: Row(
-                        children: [
-                          for (var i = 0; i < styles.length; i++)
-                            Expanded(
-                              child: Padding(
-                                padding: EdgeInsetsDirectional.only(end: i == styles.length - 1 ? 0 : 8),
-                                child: DashPreview(
-                                  style: styles[i],
-                                  selected: remote.dash == styles[i],
-                                  onTap: () => remote.setDash(styles[i]),
+                      height: 128,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: DashStyle.values.length,
+                        separatorBuilder: (context, index) => const SizedBox(width: 8),
+                        itemBuilder: (context, index) {
+                          final style = DashStyle.values[index];
+                          return SizedBox(
+                            width: 210,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                DashPreview(
+                                  style: style,
+                                  selected: remote.dash == style,
+                                  compact: false,
+                                  photoPath: remote.photoPath,
+                                  photoScale: remote.photoScale,
+                                  onTap: () => remote.setDash(style),
                                 ),
-                              ),
+                                Positioned(
+                                  left: 8,
+                                  bottom: 6,
+                                  child: Text(
+                                    _dashName(style),
+                                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800, shadows: [Shadow(blurRadius: 6)]),
+                                  ),
+                                ),
+                              ],
                             ),
-                        ],
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -131,9 +190,10 @@ class _StagePainter extends CustomPainter {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.link});
+  const _Header({required this.link, required this.onBluetooth});
 
   final LinkState link;
+  final VoidCallback onBluetooth;
 
   @override
   Widget build(BuildContext context) {
@@ -167,7 +227,9 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
-        Container(
+        GestureDetector(
+          onTap: onBluetooth,
+          child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
             color: const Color(0xFF0B2144),
@@ -183,6 +245,7 @@ class _Header extends StatelessWidget {
               const SizedBox(width: 6),
               _LiveDot(color: color, active: link == LinkState.connected || link == LinkState.connecting),
             ],
+          ),
           ),
         ),
       ],
@@ -358,14 +421,14 @@ class _ActionCard extends StatefulWidget {
     required this.color,
     required this.title,
     required this.subtitle,
-    required this.message,
+    required this.onSend,
   });
 
   final IconData icon;
   final Color color;
   final String title;
   final String subtitle;
-  final String message;
+  final Future<void> Function() onSend;
 
   @override
   State<_ActionCard> createState() => _ActionCardState();
@@ -379,9 +442,16 @@ class _ActionCardState extends State<_ActionCard> {
     return GestureDetector(
       onTapDown: (_) => setState(() => _down = true),
       onTapCancel: () => setState(() => _down = false),
-      onTapUp: (_) {
+      onTapUp: (_) async {
         setState(() => _down = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(widget.message)));
+        final messenger = ScaffoldMessenger.of(context);
+        final lang = ZcLang.of(context);
+        try {
+          await widget.onSend();
+          messenger.showSnackBar(SnackBar(content: Text(lang.t('cmdSent'))));
+        } on BikeCommandException catch (error) {
+          messenger.showSnackBar(SnackBar(content: Text(lang.t(error.code))));
+        }
       },
       child: AnimatedScale(
         scale: _down ? 0.96 : 1,
@@ -411,6 +481,120 @@ class _ActionCardState extends State<_ActionCard> {
                 Text(widget.subtitle, style: const TextStyle(color: ZcColors.sub, fontSize: 11)),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FindCard extends StatefulWidget {
+  const _FindCard({required this.title, required this.subtitle, required this.onSend});
+
+  final String title;
+  final String subtitle;
+  final Future<void> Function() onSend;
+
+  @override
+  State<_FindCard> createState() => _FindCardState();
+}
+
+class _FindCardState extends State<_FindCard> {
+  var _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTapDown: (_) => setState(() => _down = true),
+      onTapCancel: () => setState(() => _down = false),
+      onTapUp: (_) async {
+        setState(() => _down = false);
+        final messenger = ScaffoldMessenger.of(context);
+        final lang = ZcLang.of(context);
+        try {
+          await widget.onSend();
+          messenger.showSnackBar(SnackBar(content: Text(lang.t('sentFind'))));
+        } on BikeCommandException catch (error) {
+          messenger.showSnackBar(SnackBar(content: Text(lang.t(error.code))));
+        }
+      },
+      child: AnimatedScale(
+        scale: _down ? 0.98 : 1,
+        duration: const Duration(milliseconds: 120),
+        child: Container(
+          padding: const EdgeInsets.all(1.6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            gradient: LinearGradient(
+              colors: [ZcColors.gold, ZcColors.gold.withValues(alpha: 0.25)],
+            ),
+            boxShadow: [BoxShadow(color: ZcColors.gold.withValues(alpha: 0.35), blurRadius: 16)],
+          ),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF071426),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.campaign_rounded, color: ZcColors.gold, size: 30, shadows: [Shadow(color: ZcColors.gold, blurRadius: 14)]),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+                      Text(widget.subtitle, style: const TextStyle(color: ZcColors.sub, fontSize: 12)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CarPlayCard extends StatelessWidget {
+  const _CarPlayCard({required this.title, required this.subtitle, required this.onTap});
+
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFF071426),
+      borderRadius: BorderRadius.circular(24),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(24),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: ZcColors.cyan.withValues(alpha: 0.7)),
+            boxShadow: [BoxShadow(color: ZcColors.blue.withValues(alpha: 0.28), blurRadius: 16)],
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.phone_iphone_rounded, color: ZcColors.cyan, size: 28),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+                    Text(subtitle, style: const TextStyle(color: ZcColors.sub, fontSize: 12)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: ZcColors.cyan),
+            ],
           ),
         ),
       ),

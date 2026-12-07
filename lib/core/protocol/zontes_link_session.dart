@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:wifi_iot/wifi_iot.dart';
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
+import 'package:zontes_connect/core/platform/device_permissions.dart';
 import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
 
 /// نفس ترتيب NConnect 0.14.3 للوصول لشاشة Zontes (من سلاسل `classes.dex`):
@@ -36,6 +37,11 @@ class ZontesLinkSession {
   Stream<LinkStep> get steps => _steps.stream;
 
   Future<void> connect(ZontesDashWifiCredentials creds) async {
+    final allowed = await requestDevicePermissions();
+    if (!allowed) {
+      _emit(LinkPhase.failed, 'محتاج صلاحية البلوتوث والمكان والواي فاي');
+      return;
+    }
     _emit(LinkPhase.checkSsid, 'فحص اسم الشبكة ${creds.ssid}');
     if (!bikeSsid.hasMatch(creds.ssid.trim())) {
       _emit(
@@ -45,33 +51,36 @@ class ZontesLinkSession {
       return;
     }
 
-    _emit(LinkPhase.joiningWifi, 'دخول ${creds.ssid}');
-    try {
-      final joined = await WiFiForIoTPlugin.connect(
-        creds.ssid,
-        password: creds.password,
-        security: NetworkSecurity.WPA,
-        joinOnce: false,
-        withInternet: false,
+    if (Platform.isIOS) {
+      _emit(
+        LinkPhase.joiningWifi,
+        'الآيفون بيدخل شبكة ${creds.ssid} من الإعدادات. الباسورد ${creds.password}. بعد الدخول التطبيق يدور على الشاشة.',
       );
-      if (joined != true) {
-        _emit(LinkPhase.failed, 'الموبايل رفض شبكة الشاشة');
+    } else {
+      _emit(LinkPhase.joiningWifi, 'دخول ${creds.ssid}');
+      try {
+        final joined = await WiFiForIoTPlugin.connect(
+          creds.ssid,
+          password: creds.password,
+          security: NetworkSecurity.WPA,
+          joinOnce: false,
+          withInternet: false,
+        );
+        if (joined != true) {
+          _emit(LinkPhase.failed, 'الموبايل رفض شبكة الشاشة');
+          return;
+        }
+        await WiFiForIoTPlugin.forceWifiUsage(true);
+      } catch (e) {
+        _emit(LinkPhase.failed, 'أندرويد رفض دخول شبكة الشاشة. ($e)');
         return;
       }
-      await WiFiForIoTPlugin.forceWifiUsage(true);
-    } catch (e) {
       _emit(
-        LinkPhase.failed,
-        'ربط الـ Wi‑Fi متاح على أندرويد بعد flutter create. ($e)',
+        LinkPhase.waitingDash,
+        'انتظار تشغيل واي فاي الشاشة (حتى ${NConnectZontesConstants.dashWifiBootDelay.inSeconds} ث)',
       );
-      return;
+      await Future<void>.delayed(NConnectZontesConstants.dashWifiBootDelay);
     }
-
-    _emit(
-      LinkPhase.waitingDash,
-      'انتظار تشغيل واي فاي الشاشة (حتى ${NConnectZontesConstants.dashWifiBootDelay.inSeconds} ث)',
-    );
-    await Future<void>.delayed(NConnectZontesConstants.dashWifiBootDelay);
 
     final hosts = await _scoutOrder();
     _emit(LinkPhase.scouting, 'بحث عن الشاشة على المنفذ ${NConnectZontesConstants.carbitMirrorPort}');

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
-import 'package:zontes_connect/core/protocol/bike_control_client.dart';
+import 'package:zontes_connect/core/protocol/ble_bike_client.dart';
 import 'package:zontes_connect/core/protocol/map_wifi_client.dart';
 import 'package:zontes_connect/core/storage/credentials_store.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
+import 'package:zontes_connect/features/carplay/carplay_screen.dart';
 import 'package:zontes_connect/features/bike_control/bike_control_screen.dart';
 import 'package:zontes_connect/features/dashboard/dashboard_screen.dart';
 import 'package:zontes_connect/features/gauges/gauge_screen.dart';
@@ -33,27 +34,18 @@ class SettingsScreen extends StatelessWidget {
               onTap: lang.toggle,
             ),
             const SizedBox(height: 14),
-            Text(lang.t('linkSection'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 6),
-            Text(lang.t('simHint'), style: const TextStyle(color: ZcColors.sub, fontSize: 12, height: 1.4)),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final state in LinkState.values)
-                  ChoiceChip(
-                    label: Text(_linkLabel(lang, state)),
-                    selected: remote.link == state,
-                    onSelected: (_) => remote.setLink(state),
-                    selectedColor: ZcColors.blue,
-                    labelStyle: TextStyle(color: remote.link == state ? Colors.white : ZcColors.sub),
-                    backgroundColor: ZcColors.card,
-                    side: const BorderSide(color: ZcColors.line),
-                  ),
-              ],
+            _Tile(
+              icon: Icons.bluetooth_rounded,
+              title: lang.t('linkSection'),
+              subtitle: lang.t('simHint'),
+              onTap: remote.connectScooter,
             ),
-            const SizedBox(height: 18),
+            _Tile(
+              icon: Icons.phone_iphone_rounded,
+              title: lang.t('carplay'),
+              subtitle: lang.t('dashWifi'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CarPlayScreen())),
+            ),
             _Tile(
               icon: Icons.wifi_rounded,
               title: lang.t('menuConnect'),
@@ -73,7 +65,7 @@ class SettingsScreen extends StatelessWidget {
               title: lang.t('menuBike'),
               subtitle: lang.t('lockSub'),
               onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => BikeControlScreen(client: StubBikeControlClient(), store: CredentialsStore())),
+                MaterialPageRoute(builder: (_) => BikeControlScreen(client: zontesBike, store: CredentialsStore())),
               ),
             ),
             _Tile(
@@ -92,15 +84,6 @@ class SettingsScreen extends StatelessWidget {
         );
       },
     );
-  }
-
-  String _linkLabel(ZcLang lang, LinkState state) {
-    return switch (state) {
-      LinkState.connected => lang.t('connected'),
-      LinkState.connecting => lang.t('connecting'),
-      LinkState.disconnected => lang.t('disconnected'),
-      LinkState.error => lang.t('linkError'),
-    };
   }
 }
 

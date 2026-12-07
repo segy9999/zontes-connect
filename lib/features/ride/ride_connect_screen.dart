@@ -57,7 +57,7 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
       MaterialPageRoute(
         builder: (_) => const QrScanScreen(
           title: 'QR شاشة E368',
-          hint: 'امسح QR الخريطة على الشاشة الرئيسية. لو ظاهر كودان اختَر كود iOS.',
+          hint: 'امسح كود الشاشة الرئيسية. ده كار بلاي والخريطة وشكل العداد. لو ظاهر كودان اختَر iOS.',
         ),
       ),
     );
@@ -66,7 +66,7 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
     final creds = _parser.parse(raw);
     if (creds == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('الـ QR ده مش بتاع واي فاي الشاشة. امسح كود الخريطة.')),
+        const SnackBar(content: Text('ده كود التحكم في السكوتر. كار بلاي والخريطة شكل العداد من كود الشاشة الرئيسية.')),
       );
       return;
     }
