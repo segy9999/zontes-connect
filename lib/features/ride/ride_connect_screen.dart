@@ -4,6 +4,8 @@ import 'package:zontes_connect/core/models/wifi_credentials.dart';
 import 'package:zontes_connect/core/protocol/zontes_link_session.dart';
 import 'package:zontes_connect/core/qr/wifi_qr_parser.dart';
 import 'package:zontes_connect/core/storage/credentials_store.dart';
+import 'package:zontes_connect/core/i18n/zc_i18n.dart';
+import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/scan/qr_scan_screen.dart';
 
@@ -91,21 +93,20 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final lang = ZcLang.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('اتصال شاشة E368')),
+      appBar: AppBar(title: Text(lang.t('rideTitle'))),
       body: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Icon(Icons.qr_code_scanner, color: ZcColors.red, size: 48),
-            const SizedBox(height: 12),
-            Text(
-              _ssid == null
-                  ? 'أول مرة بس: امسح QR الخريطة على الشاشة. بعد كده الاتصال يبقى مباشر من غير مسح.'
-                  : 'الشبكة محفوظة: $_ssid. مش محتاج تمسح تاني.',
-              style: const TextStyle(color: ZcColors.text, height: 1.45),
+            ZcPhotoBanner(
+              asset: ZcPhotos.qr,
+              title: lang.t('dashLink'),
+              subtitle: _ssid == null ? lang.t('rideFirst') : '${lang.t('rideSaved')} $_ssid',
             ),
+            const SizedBox(height: 12),
             if (_step?.message != null) ...[
               const SizedBox(height: 10),
               Text(_step!.message, style: const TextStyle(color: ZcColors.sub)),
@@ -116,17 +117,17 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
               icon: Icon(_ssid == null ? Icons.qr_code_2 : Icons.wifi_tethering),
               label: Text(
                 _busy
-                    ? 'جاري الاتصال…'
+                    ? lang.t('scanning')
                     : _ssid == null
-                        ? 'امسح QR أول مرة'
-                        : 'اتصل',
+                        ? lang.t('scanFirstBtn')
+                        : lang.t('connect'),
               ),
             ),
             if (_ssid != null) ...[
               const SizedBox(height: 8),
               TextButton(
                 onPressed: _busy ? null : _scanAndConnect,
-                child: const Text('مسح QR من جديد'),
+                child: Text(lang.t('rescan')),
               ),
             ],
             const SizedBox(height: 12),
@@ -137,10 +138,10 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
                 await Clipboard.setData(ClipboardData(text: creds.password));
                 if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('باسورد الواي فاي اتاخد من الـ QR واتنسخ')),
+                  SnackBar(content: Text(lang.t('copied'))),
                 );
               },
-              child: const Text('نسخ باسورد الواي فاي'),
+              child: Text(lang.t('copyPass')),
             ),
           ],
         ),

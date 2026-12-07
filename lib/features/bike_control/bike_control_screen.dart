@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/protocol/bike_control_client.dart';
-import 'package:zontes_connect/core/storage/credentials_store.dart';
 import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
+import 'package:zontes_connect/core/storage/credentials_store.dart';
+import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/scan/qr_scan_screen.dart';
 
@@ -49,7 +51,7 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
     final qr = _qr;
     if (qr == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('امسح QR التحكم الأول')),
+        SnackBar(content: Text(ZcLang.of(context).t('scanFirst'))),
       );
       return;
     }
@@ -64,50 +66,54 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final lang = ZcLang.of(context);
     final linked = _qr != null;
+    final actions = [
+      (ZcPhotos.powerOn, lang.t('powerOn'), () => _send(widget.client.unlock, lang.t('sentOn'))),
+      (ZcPhotos.powerOff, lang.t('powerOff'), () => _send(widget.client.lock, lang.t('sentOff'))),
+      (ZcPhotos.trunk, lang.t('trunk'), () => _send(widget.client.openTrunk, lang.t('sentTrunk'))),
+      (ZcPhotos.fuel, lang.t('tank'), () => _send(widget.client.openFuelCap, lang.t('sentTank'))),
+    ];
     return Scaffold(
-      appBar: AppBar(title: const Text('قفل E368')),
+      appBar: AppBar(title: Text(lang.t('bikeTitle'))),
       body: ListView(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(16),
         children: [
-          const Text(
-            'امسح QR التحكم مرة واحدة. المرات الجاية الأوامر تتبعت على طول، والرقم السري محفوظ.',
-            style: TextStyle(color: ZcColors.sub, height: 1.4),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _scan,
-            icon: const Icon(Icons.qr_code_scanner),
-            label: Text(linked ? 'تغيير الـ QR' : 'امسح QR التحكم مرة واحدة'),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            linked ? 'الـ QR اتمسح. تقدر تبعت الأمر.' : 'لسه مفيش QR.',
-            style: TextStyle(color: linked ? ZcColors.ok : ZcColors.gold),
-          ),
-          const SizedBox(height: 18),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+          Text(lang.t('bikeHint'), style: const TextStyle(color: ZcColors.sub, height: 1.4)),
+          const SizedBox(height: 14),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 0.92,
             children: [
-              FilledButton(
-                onPressed: () => _send(widget.client.unlock, 'طلب فتح السكوتر'),
-                child: const Text('فتح'),
-              ),
-              FilledButton(
-                onPressed: () => _send(widget.client.lock, 'طلب قفل السكوتر'),
-                child: const Text('قفل'),
-              ),
-              OutlinedButton(
-                onPressed: () => _send(widget.client.openTrunk, 'طلب فتح الشنطة'),
-                child: const Text('الشنطة'),
-              ),
-              OutlinedButton(
-                onPressed: () => _send(widget.client.openFuelCap, 'طلب فتح التانك'),
-                child: const Text('التانك'),
-              ),
+              for (final action in actions)
+                Material(
+                  color: const Color(0xFF14161A),
+                  borderRadius: BorderRadius.circular(22),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: action.$3,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: Image.asset(action.$1, fit: BoxFit.cover)),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                          child: Text(action.$2, style: const TextStyle(color: ZcColors.text, fontWeight: FontWeight.w800)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
             ],
           ),
+          const SizedBox(height: 14),
+          Text(linked ? lang.t('qrReady') : lang.t('qrMissing'), style: TextStyle(color: linked ? ZcColors.ok : ZcColors.gold)),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: _scan, child: Text(linked ? lang.t('changeQr') : lang.t('scanControl'))),
         ],
       ),
     );

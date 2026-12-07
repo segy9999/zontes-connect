@@ -17,6 +17,13 @@ jobs:
 
       - run: flutter pub get
 
+      - name: Require iOS 15.5 before CocoaPods
+        run: |
+          set -euo pipefail
+          grep -q "platform :ios, '15.5'" ios/Podfile
+          grep -q "IPHONEOS_DEPLOYMENT_TARGET = 15.5;" ios/Runner.xcodeproj/project.pbxproj
+          grep -q "<string>15.5</string>" ios/Flutter/AppFrameworkInfo.plist
+
       - run: flutter build ios --release --no-codesign
 
       - name: Pack unsigned IPA
