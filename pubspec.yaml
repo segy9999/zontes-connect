@@ -1,0 +1,41 @@
+name: zontes_connect
+description: نسخة مبسطة من تجربة NConnect — Zontes فقط (Android + iOS).
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  # QR على الشاشة الرئيسية + QR Bluetooth في Information
+  mobile_scanner: ^6.0.2
+  # تحكم الدراجة + TPMS (بعد فك البروتوكول)
+  flutter_blue_plus: ^1.35.2
+  # انتظار Wi‑Fi الشاشة ZT_… ثم الربط
+  wifi_iot: ^0.3.19
+  connectivity_plus: ^6.1.0
+  # تخزين بيانات QR محلياً فقط (كما توثّق NConnect)
+  flutter_secure_storage: ^9.2.2
+  shared_preferences: ^2.3.3
+  # موقع للملاحة (4G/5G أثناء Wi‑Fi الشاشة)
+  geolocator: ^13.0.2
+  permission_handler: ^11.3.1
+  # DVR / كاميرا: ستكمل بـ platform channel أو HTTP لعنوان الشاشة
+  http: ^1.2.2
+  battery_plus: ^6.2.2
+  image_picker: ^1.1.2
+  # CarPlay: غالباً MethodChannel + كود Swift (لا حزمة جاهزة كاملة)
+  # unlock 368G: منطق داخل lib/features/unlock/
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

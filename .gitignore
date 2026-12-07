@@ -1,0 +1,13 @@
+.dart_tool/
+.packages
+build/
+.idea/
+*.iml
+**/GeneratedPluginRegistrant.*
+**/flutter_export_environment.sh
+captures/*
+!captures/.gitkeep
+android/local.properties
+android/.gradle/
+*.apk
+*.ipa
