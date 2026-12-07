@@ -1,16 +1,20 @@
 import 'package:flutter/material.dart';
 
 abstract final class ZcColors {
-  static const bg = Color(0xFF090B0E);
-  static const card = Color(0xFF14181E);
-  static const card2 = Color(0xFF1C222B);
-  static const line = Color(0xFF2C3440);
+  static const bg = Color(0xFF020814);
+  static const card = Color(0xFF0A1730);
+  static const card2 = Color(0xFF06101F);
+  static const line = Color(0xFF163A66);
   static const red = Color(0xFFFF2D2D);
   static const redDeep = Color(0xFFB11212);
   static const gold = Color(0xFFF5C451);
-  static const text = Color(0xFFF4F6F8);
-  static const sub = Color(0xFF9AA3B2);
-  static const ok = Color(0xFF3DDC97);
+  static const text = Color(0xFFFFFFFF);
+  static const sub = Color(0xFF91A4C4);
+  static const ok = Color(0xFF21E6A0);
+  static const blue = Color(0xFF1C8CFF);
+  static const cyan = Color(0xFF00C8FF);
+  static const purple = Color(0xFF8B5CFF);
+  static const orange = Color(0xFFFFB020);
 }
 
 ThemeData zcTheme() {
@@ -22,8 +26,8 @@ ThemeData zcTheme() {
   );
   return base.copyWith(
     colorScheme: const ColorScheme.dark(
-      primary: ZcColors.red,
-      secondary: ZcColors.gold,
+      primary: ZcColors.blue,
+      secondary: ZcColors.cyan,
       surface: ZcColors.card,
       onSurface: ZcColors.text,
     ),
@@ -54,7 +58,7 @@ ThemeData zcTheme() {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: ZcColors.red),
+        borderSide: const BorderSide(color: ZcColors.cyan),
       ),
     ),
   );

@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
-import 'package:zontes_connect/features/home/home_screen.dart';
+import 'package:zontes_connect/features/shell/main_shell.dart';
 
 class ZontesConnectApp extends StatefulWidget {
   const ZontesConnectApp({super.key});
@@ -51,7 +51,7 @@ class _ZontesConnectAppState extends State<ZontesConnectApp> {
                 child: child ?? const SizedBox.shrink(),
               );
             },
-            home: const HomeScreen(),
+            home: const MainShell(),
           ),
         );
       },

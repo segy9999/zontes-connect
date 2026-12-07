@@ -1,378 +1,453 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
-import 'package:zontes_connect/core/protocol/bike_control_client.dart';
-import 'package:zontes_connect/core/protocol/map_wifi_client.dart';
-import 'package:zontes_connect/core/storage/credentials_store.dart';
 import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
-import 'package:zontes_connect/features/about/about_screen.dart';
-import 'package:zontes_connect/features/bike_control/bike_control_screen.dart';
-import 'package:zontes_connect/features/gauges/gauge_screen.dart';
-import 'package:zontes_connect/features/map_wifi/map_wifi_screen.dart';
-import 'package:zontes_connect/features/ride/ride_connect_screen.dart';
+import 'package:zontes_connect/features/dashboard/dashboard_screen.dart';
+import 'package:zontes_connect/features/dashboard/dash_preview.dart';
+import 'package:zontes_connect/features/home/power_button.dart';
+import 'package:zontes_connect/services/scooter_remote.dart';
 
-class HomeScreen extends StatefulWidget {
+class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends State<HomeScreen> {
-  final _store = CredentialsStore();
-  final _map = StubMapWifiClient();
-  final _bike = StubBikeControlClient();
-  var _hasWifi = false;
-  GaugeSkin? _gauge;
-  String? _gaugePhoto;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final wifi = await _store.loadWifi();
-    final prefs = await SharedPreferences.getInstance();
-    final name = prefs.getString('zc_gauge_skin');
-    if (!mounted) return;
-    setState(() {
-      _hasWifi = wifi != null;
-      _gauge = GaugeSkin.values.where((skin) => skin.name == name).firstOrNull;
-      _gaugePhoto = prefs.getString('zc_gauge_photo');
-    });
-  }
-
-  void _open(Widget screen) {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
-  }
-
-  @override
   Widget build(BuildContext context) {
     final lang = ZcLang.of(context);
-    return Scaffold(
-      body: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF2A1014), ZcColors.bg],
-          ),
-        ),
-        child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-            children: [
-              _Hero(
-                wifiReady: _hasWifi,
-                onConnect: () => _open(RideConnectScreen(store: _store)),
-                onLang: () => lang.toggle(),
-                onAbout: () => _open(const AboutScreen()),
-              ),
-              const SizedBox(height: 22),
-              _SectionTitle(lang.t('gauges')),
-              const SizedBox(height: 10),
-              _SkinRow(
-                selected: _gauge,
-                photoPath: _gaugePhoto,
-                onOpen: (skin) async {
-                  await Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => GaugeScreen(initial: skin)),
-                  );
-                  await _load();
-                },
-              ),
-              const SizedBox(height: 22),
-              _SectionTitle(lang.t('controls')),
-              const SizedBox(height: 10),
-              _ControlGrid(onOpen: () => _open(BikeControlScreen(client: _bike, store: _store))),
-              const SizedBox(height: 22),
-              _SectionTitle(lang.t('ride')),
-              const SizedBox(height: 10),
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 0.78,
-                children: [
-                  ZcPhotoCard(
-                    asset: ZcPhotos.qr,
-                    title: lang.t('dashLink'),
-                    subtitle: lang.t('scanMapQr'),
-                    onTap: () => _open(RideConnectScreen(store: _store)),
-                  ),
-                  ZcPhotoCard(
-                    asset: ZcPhotos.map,
-                    title: lang.t('mapQr'),
-                    subtitle: _hasWifi ? lang.t('savedNet') : lang.t('scanOnce'),
-                    onTap: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => MapWifiScreen(store: _store, client: _map)),
-                      );
-                      await _load();
-                    },
-                  ),
-                  ZcPhotoCard(
-                    asset: ZcPhotos.lock,
-                    title: lang.t('bikeLock'),
-                    subtitle: lang.t('lockSub'),
-                    onTap: () => _open(BikeControlScreen(client: _bike, store: _store)),
-                  ),
-                  ZcPhotoCard(
-                    asset: ZcPhotos.gauge,
-                    title: lang.t('gaugeLook'),
-                    subtitle: lang.t('gaugeSub'),
-                    onTap: () async {
-                      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GaugeScreen()));
-                      await _load();
-                    },
-                  ),
-                  ZcPhotoCard(
-                    asset: ZcPhotos.phone,
-                    title: lang.t('carplay'),
-                    subtitle: lang.t('dashWifi'),
-                    onTap: () => _open(_InfoScreen(asset: ZcPhotos.phone, title: lang.t('carplay'), body: lang.t('carplayBody'))),
-                  ),
-                  ZcPhotoCard(
-                    asset: ZcPhotos.camera,
-                    title: lang.t('dvr'),
-                    subtitle: lang.t('dvrSub'),
-                    onTap: () => _open(_InfoScreen(asset: ZcPhotos.camera, title: lang.t('dvr'), body: lang.t('dvrBody'))),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Hero extends StatelessWidget {
-  const _Hero({
-    required this.wifiReady,
-    required this.onConnect,
-    required this.onLang,
-    required this.onAbout,
-  });
-
-  final bool wifiReady;
-  final VoidCallback onConnect;
-  final VoidCallback onLang;
-  final VoidCallback onAbout;
-
-  @override
-  Widget build(BuildContext context) {
-    final lang = ZcLang.of(context);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(28),
-      child: SizedBox(
-        height: 300,
-        child: Stack(
-          fit: StackFit.expand,
+    final remote = RemoteScope.of(context);
+    return ListenableBuilder(
+      listenable: remote,
+      builder: (context, _) {
+        const styles = [DashStyle.digital, DashStyle.round, DashStyle.hud, DashStyle.minimal];
+        return Stack(
           children: [
-            Image.asset(ZcPhotos.scooter, fit: BoxFit.cover),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x66000000), Color(0xF0090B0E)],
+            const Positioned.fill(child: CustomPaint(painter: _StagePainter())),
+            ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
+          children: [
+            _Header(link: remote.link),
+            const SizedBox(height: 12),
+            const _Hero(),
+            Center(child: PowerButton(power: remote.power, onPressed: remote.togglePower)),
+            Center(child: StatusPill(power: remote.power)),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: _ActionCard(
+                    icon: Icons.local_gas_station_rounded,
+                    color: ZcColors.orange,
+                    title: lang.t('openTank'),
+                    subtitle: lang.t('fuelTank'),
+                    message: lang.t('simTank'),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _ActionCard(
+                    icon: Icons.inventory_2_outlined,
+                    color: ZcColors.purple,
+                    title: lang.t('openTrunk'),
+                    subtitle: lang.t('storageBox'),
+                    message: lang.t('simTrunk'),
+                  ),
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(lang.t('brand'), style: const TextStyle(color: Colors.white, letterSpacing: 3, fontWeight: FontWeight.w800)),
-                      const Spacer(),
-                      _MiniButton(label: lang.t('lang'), onTap: onLang),
-                      const SizedBox(width: 8),
-                      _MiniButton(label: 'neuro', onTap: onAbout),
-                    ],
-                  ),
-                  const Spacer(),
-                  const Text('E368', style: TextStyle(color: Colors.white, fontSize: 48, fontWeight: FontWeight.w900, height: 0.9)),
-                  const SizedBox(height: 6),
-                  Text(wifiReady ? lang.t('wifiSaved') : lang.t('needQr'), style: const TextStyle(color: Color(0xFFE7E9EE))),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: onConnect,
-                    style: FilledButton.styleFrom(backgroundColor: ZcColors.red, foregroundColor: Colors.white),
-                    child: Text(lang.t('connectDash')),
-                  ),
-                ],
+            const SizedBox(height: 16),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xCC071426),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: const Color(0xFF1B4E86)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
+                child: Column(
+                  children: [
+                    _DashHeader(onOpen: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DashboardScreen()))),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 86,
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < styles.length; i++)
+                            Expanded(
+                              child: Padding(
+                                padding: EdgeInsetsDirectional.only(end: i == styles.length - 1 ? 0 : 8),
+                                child: DashPreview(
+                                  style: styles[i],
+                                  selected: remote.dash == styles[i],
+                                  onTap: () => remote.setDash(styles[i]),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
         ),
-      ),
+          ],
+        );
+      },
     );
   }
 }
 
-class _MiniButton extends StatelessWidget {
-  const _MiniButton({required this.label, required this.onTap});
-  final String label;
-  final VoidCallback onTap;
+class _StagePainter extends CustomPainter {
+  const _StagePainter();
 
   @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xCC090B0E),
-      borderRadius: BorderRadius.circular(99),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(99),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
-        ),
-      ),
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF0A3A72), Color(0xFF04101F), Color(0xFF020814)],
+          stops: [0, 0.38, 1],
+        ).createShader(rect),
+    );
+    final center = Offset(size.width * 0.42, size.height * 0.2);
+    canvas.drawCircle(
+      center,
+      size.width * 0.72,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [const Color(0xFF1C8CFF).withValues(alpha: 0.42), Colors.transparent],
+        ).createShader(Rect.fromCircle(center: center, radius: size.width * 0.72)),
     );
   }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-  final String text;
 
   @override
-  Widget build(BuildContext context) {
-    return Text(text, style: const TextStyle(color: ZcColors.sub, fontWeight: FontWeight.w700, fontSize: 13));
-  }
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class _SkinRow extends StatelessWidget {
-  const _SkinRow({required this.selected, required this.photoPath, required this.onOpen});
+class _Header extends StatelessWidget {
+  const _Header({required this.link});
 
-  final GaugeSkin? selected;
-  final String? photoPath;
-  final ValueChanged<GaugeSkin> onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    const names = {
-      GaugeSkin.vice: 'Vice',
-      GaugeSkin.spy: 'Berlint',
-      GaugeSkin.sport: 'Carbon',
-      GaugeSkin.photo: 'Photo',
-    };
-    return SizedBox(
-      height: 132,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          for (final skin in GaugeSkin.values)
-            Padding(
-              padding: const EdgeInsets.only(left: 10),
-              child: SizedBox(
-                width: 168,
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: () => onOpen(skin),
-                    borderRadius: BorderRadius.circular(16),
-                    child: Ink(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: selected == skin ? ZcColors.gold : ZcColors.line, width: selected == skin ? 2 : 1),
-                      ),
-                      child: Column(
-                        children: [
-                          Expanded(
-                            child: ClipRRect(
-                              borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
-                              child: GaugePicture(skin: skin, photoPath: skin == GaugeSkin.photo ? photoPath : null),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Text(names[skin]!, style: const TextStyle(color: ZcColors.text, fontWeight: FontWeight.w800, fontSize: 12)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ControlGrid extends StatelessWidget {
-  const _ControlGrid({required this.onOpen});
-  final VoidCallback onOpen;
+  final LinkState link;
 
   @override
   Widget build(BuildContext context) {
     final lang = ZcLang.of(context);
-    final items = [
-      (ZcPhotos.powerOn, lang.t('powerOn')),
-      (ZcPhotos.powerOff, lang.t('powerOff')),
-      (ZcPhotos.trunk, lang.t('trunk')),
-      (ZcPhotos.fuel, lang.t('tank')),
-    ];
-    return GridView.count(
-      crossAxisCount: 4,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 8,
-      crossAxisSpacing: 8,
-      childAspectRatio: 0.72,
+    final (label, color) = switch (link) {
+      LinkState.connected => (lang.t('connected'), ZcColors.ok),
+      LinkState.connecting => (lang.t('connecting'), ZcColors.orange),
+      LinkState.disconnected => (lang.t('disconnected'), ZcColors.sub),
+      LinkState.error => (lang.t('linkError'), ZcColors.red),
+    };
+    return Row(
       children: [
-        for (final item in items)
-          Material(
-            color: ZcColors.card,
-            borderRadius: BorderRadius.circular(18),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onOpen,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: Image.asset(item.$1, fit: BoxFit.cover)),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text(item.$2, textAlign: TextAlign.center, style: const TextStyle(color: ZcColors.text, fontSize: 11, fontWeight: FontWeight.w800)),
-                  ),
-                ],
+        IconButton(
+          onPressed: () => Scaffold.of(context).openDrawer(),
+          icon: const Icon(Icons.menu_rounded, color: Colors.white),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: '${lang.t('titleA')} '),
+                    TextSpan(text: lang.t('titleB'), style: const TextStyle(color: ZcColors.blue)),
+                  ],
+                ),
+                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
               ),
-            ),
+              Text(lang.t('subtitle'), style: const TextStyle(color: ZcColors.sub, fontSize: 12)),
+            ],
           ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0B2144),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: const Color(0xFF2B7DFF), width: 1.2),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.bluetooth_rounded, color: ZcColors.cyan, size: 16),
+              const SizedBox(width: 4),
+              Text(label, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+              const SizedBox(width: 6),
+              _LiveDot(color: color, active: link == LinkState.connected || link == LinkState.connecting),
+            ],
+          ),
+        ),
       ],
     );
   }
 }
 
-class _InfoScreen extends StatelessWidget {
-  const _InfoScreen({required this.asset, required this.title, required this.body});
+class _LiveDot extends StatefulWidget {
+  const _LiveDot({required this.color, required this.active});
 
-  final String asset;
-  final String title;
-  final String body;
+  final Color color;
+  final bool active;
+
+  @override
+  State<_LiveDot> createState() => _LiveDotState();
+}
+
+class _LiveDotState extends State<_LiveDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat();
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, _) {
+        final wave = widget.active ? 0.45 + math.sin(_pulse.value * math.pi * 2) * 0.35 : 0.4;
+        return Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: widget.color,
+            shape: BoxShape.circle,
+            boxShadow: [BoxShadow(color: widget.color.withValues(alpha: wave), blurRadius: 8)],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Hero extends StatelessWidget {
+  const _Hero();
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = ZcLang.of(context);
+    return SizedBox(
+      height: 198,
+      child: Row(
         children: [
-          ZcPhotoBanner(asset: asset, title: title, subtitle: body),
+          Expanded(
+            flex: 6,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                const CustomPaint(painter: _RayPainter(), child: SizedBox.expand()),
+                ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (rect) => const RadialGradient(
+                    colors: [Colors.white, Colors.white, Colors.transparent],
+                    stops: [0.42, 0.72, 1],
+                  ).createShader(rect),
+                  child: ColorFiltered(
+                    colorFilter: const ColorFilter.matrix(<double>[
+                      0.75, 0, 0, 0, 8,
+                      0, 0.85, 0, 0, 18,
+                      0, 0, 1.35, 0, 36,
+                      0, 0, 0, 1, 0,
+                    ]),
+                    child: Image.asset(ZcPhotos.scooter, fit: BoxFit.contain),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            flex: 4,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0x6610182C),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0x553A7DFF)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _Stat(icon: Icons.battery_charging_full_rounded, color: ZcColors.ok, value: '${ScooterRemote.battery}%', label: lang.t('battery')),
+                    _Stat(icon: Icons.speed_rounded, color: ZcColors.cyan, value: '${ScooterRemote.speed} ${lang.t('speedUnit')}', label: lang.t('speed')),
+                    _Stat(icon: Icons.route_rounded, color: ZcColors.blue, value: '${ScooterRemote.rangeKm} ${lang.t('rangeUnit')}', label: lang.t('range')),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.icon, required this.color, required this.value, required this.label});
+
+  final IconData icon;
+  final Color color;
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, color: color, size: 18),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)),
+              Text(label, style: const TextStyle(color: ZcColors.sub, fontSize: 10)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RayPainter extends CustomPainter {
+  const _RayPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.45, size.height * 0.62);
+    final glow = Paint()
+      ..shader = RadialGradient(
+        colors: [ZcColors.blue.withValues(alpha: 0.55), Colors.transparent],
+      ).createShader(Rect.fromCircle(center: center, radius: size.width * 0.7));
+    canvas.drawCircle(center, size.width * 0.7, glow);
+    final ray = Paint()
+      ..shader = LinearGradient(
+        colors: [ZcColors.cyan.withValues(alpha: 0.0), ZcColors.cyan.withValues(alpha: 0.35), Colors.transparent],
+      ).createShader(Offset.zero & size);
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    for (var i = 0; i < 7; i++) {
+      canvas.save();
+      canvas.rotate(i * 0.32 - 0.8);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(-6, -size.height, 10, size.height * 0.9), const Radius.circular(8)),
+        ray,
+      );
+      canvas.restore();
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _ActionCard extends StatefulWidget {
+  const _ActionCard({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.message,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final String message;
+
+  @override
+  State<_ActionCard> createState() => _ActionCardState();
+}
+
+class _ActionCardState extends State<_ActionCard> {
+  var _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTapDown: (_) => setState(() => _down = true),
+      onTapCancel: () => setState(() => _down = false),
+      onTapUp: (_) {
+        setState(() => _down = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(widget.message)));
+      },
+      child: AnimatedScale(
+        scale: _down ? 0.96 : 1,
+        duration: const Duration(milliseconds: 120),
+        child: Container(
+          padding: const EdgeInsets.all(1.6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [widget.color, widget.color.withValues(alpha: 0.2)],
+            ),
+            boxShadow: [BoxShadow(color: widget.color.withValues(alpha: 0.38), blurRadius: 18)],
+          ),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF071426),
+              borderRadius: BorderRadius.circular(26),
+            ),
+            child: Column(
+              children: [
+                Icon(widget.icon, color: widget.color, size: 30, shadows: [Shadow(color: widget.color, blurRadius: 14)]),
+                const SizedBox(height: 8),
+                Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                Text(widget.subtitle, style: const TextStyle(color: ZcColors.sub, fontSize: 11)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashHeader extends StatelessWidget {
+  const _DashHeader({required this.onOpen});
+
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = ZcLang.of(context);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return InkWell(
+      onTap: onOpen,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            const Icon(Icons.speed_rounded, color: ZcColors.cyan, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(lang.t('dashTitle'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                  Text(lang.t('dashSub'), style: const TextStyle(color: ZcColors.sub, fontSize: 12)),
+                ],
+              ),
+            ),
+            Icon(rtl ? Icons.chevron_left : Icons.chevron_right, color: ZcColors.sub),
+          ],
+        ),
       ),
     );
   }

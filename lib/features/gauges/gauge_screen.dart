@@ -6,6 +6,7 @@ import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 
 const _skinKey = 'zc_gauge_skin';
@@ -85,15 +86,16 @@ class _GaugeScreenState extends State<GaugeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final lang = ZcLang.of(context);
     final phone = _phonePct == null ? '80 %' : '$_phonePct %';
     return Scaffold(
-      appBar: AppBar(title: const Text('شكل العداد')),
+      appBar: AppBar(title: Text(lang.t('gaugeTitle'))),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          const Text(
-            'دي معاينة الشكل قبل الإضافة. الأرقام عينة عشان تشوف مكان السرعة والمؤشر، مش قراءة من الاسكوتر.',
-            style: TextStyle(color: ZcColors.sub, height: 1.4),
+          Text(
+            lang.t('gaugeIntro'),
+            style: const TextStyle(color: ZcColors.sub, height: 1.4),
           ),
           const SizedBox(height: 14),
           for (final skin in GaugeSkin.values) ...[
@@ -150,6 +152,7 @@ class _StyleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final lang = ZcLang.of(context);
     final look = lookFor(skin);
     return Container(
       padding: const EdgeInsets.all(12),
@@ -169,14 +172,14 @@ class _StyleCard extends StatelessWidget {
             children: [
               Expanded(
                 child: _Frame(
-                  label: 'عداد فقط',
+                  label: lang.t('clusterOnly'),
                   child: _Scaled(child: _Stage(view: GaugeView.cluster, skin: skin, photoPath: photoPath, phone: phone)),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: _Frame(
-                  label: 'خريطة + عداد',
+                  label: lang.t('split'),
                   child: _Scaled(child: _Stage(view: GaugeView.split, skin: skin, photoPath: photoPath, phone: phone)),
                 ),
               ),
@@ -184,7 +187,7 @@ class _StyleCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           _Frame(
-            label: 'خريطة فقط',
+            label: lang.t('mapOnly'),
             child: SizedBox(
               height: 92,
               child: _Stage(view: GaugeView.map, skin: skin, photoPath: photoPath, phone: phone),
@@ -192,7 +195,7 @@ class _StyleCard extends StatelessWidget {
           ),
           if (skin == GaugeSkin.photo) ...[
             const SizedBox(height: 8),
-            OutlinedButton(onPressed: onPickPhoto, child: const Text('اختار صورة وشوفها فوق')),
+            OutlinedButton(onPressed: onPickPhoto, child: Text(lang.t('pickPhoto'))),
           ],
           const SizedBox(height: 8),
           FilledButton(
@@ -201,7 +204,7 @@ class _StyleCard extends StatelessWidget {
               backgroundColor: added ? ZcColors.gold : ZcColors.red,
               foregroundColor: Colors.black,
             ),
-            child: Text(added ? 'الشكل ده متضاف' : 'أضف الشكل'),
+            child: Text(added ? lang.t('added') : lang.t('add')),
           ),
         ],
       ),

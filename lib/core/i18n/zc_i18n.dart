@@ -41,18 +41,19 @@ class ZcScope extends StatelessWidget {
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: lang,
-      builder: (context, _) => _ZcScope(lang: lang, child: child),
+      builder: (context, _) => _ZcScope(lang: lang, code: lang.locale.languageCode, child: child),
     );
   }
 }
 
 class _ZcScope extends InheritedWidget {
-  const _ZcScope({required this.lang, required super.child});
+  const _ZcScope({required this.lang, required this.code, required super.child});
 
   final ZcLang lang;
+  final String code;
 
   @override
-  bool updateShouldNotify(_ZcScope oldWidget) => oldWidget.lang.locale != lang.locale;
+  bool updateShouldNotify(_ZcScope oldWidget) => oldWidget.code != code;
 }
 
 const _text = <String, Map<String, String>>{
@@ -114,6 +115,50 @@ const _text = <String, Map<String, String>>{
     'pickPhoto': 'اختار صورة وشوفها فوق',
     'added': 'الشكل ده متضاف',
     'add': 'أضف الشكل',
+    'titleA': 'تحكم',
+    'titleB': 'السكوتر',
+    'subtitle': 'تحكم ذكي في السكوتر',
+    'connected': 'متصل',
+    'connecting': 'بيتصل',
+    'disconnected': 'غير متصل',
+    'linkError': 'خطأ اتصال',
+    'battery': 'البطارية',
+    'speed': 'السرعة',
+    'range': 'المدى',
+    'speedUnit': 'كم/س',
+    'rangeUnit': 'كم',
+    'startStop': 'تشغيل / إيقاف',
+    'ready': 'جاهز للركوب',
+    'starting': 'بيشتغل',
+    'running': 'شغال',
+    'stopping': 'بيقفل',
+    'openTank': 'فتح التانك',
+    'fuelTank': 'تانك البنزين',
+    'openTrunk': 'فتح الشنطة',
+    'storageBox': 'صندوق التخزين',
+    'dashTitle': 'شاشة العداد',
+    'dashSub': 'اختار شكل العداد',
+    'navHome': 'الرئيسية',
+    'navHistory': 'السجل',
+    'navSettings': 'الإعدادات',
+    'navAbout': 'عن التطبيق',
+    'simTank': 'الطلب اتسجل هنا بس. التانك لسه ما اتفتحش على السكوتر.',
+    'simTrunk': 'الطلب اتسجل هنا بس. الشنطة لسه ما اتفتحتش على السكوتر.',
+    'historyEmpty': 'مفيش رحلات',
+    'historyEmptyBody': 'لما تعمل تشغيل ثم إيقاف، الرحلة تتسجل على الموبايل. دي مش قراءة من السكوتر.',
+    'linkSection': 'حالة الاتصال للتجربة',
+    'simHint': 'الحالة دي جوه التطبيق لحد ما بروتوكول السكوتر يبقى معروف. مش اتصال حقيقي.',
+    'language': 'اللغة',
+    'clusterThemes': 'أشكال العداد الكاملة',
+    'dashPage': 'تخصيص العداد',
+    'photoPick': 'اختار صورة',
+    'photoReplace': 'غيّر الصورة',
+    'photoRemove': 'احذف الصورة',
+    'photoScale': 'حجم الصورة',
+    'rideLogged': 'رحلة على الموبايل',
+    'menuConnect': 'اتصال الشاشة',
+    'menuMap': 'QR الخريطة',
+    'menuBike': 'قفل السكوتر',
   },
   'en': {
     'brand': 'ZONTES',
@@ -173,5 +218,49 @@ const _text = <String, Map<String, String>>{
     'pickPhoto': 'Pick a photo and preview it',
     'added': 'Style added',
     'add': 'Add style',
+    'titleA': 'Scooter',
+    'titleB': 'Remote',
+    'subtitle': 'Smart Control for Your Scooter',
+    'connected': 'Connected',
+    'connecting': 'Connecting',
+    'disconnected': 'Disconnected',
+    'linkError': 'Connection Error',
+    'battery': 'Battery',
+    'speed': 'Speed',
+    'range': 'Range',
+    'speedUnit': 'km/h',
+    'rangeUnit': 'km',
+    'startStop': 'Start / Stop',
+    'ready': 'Ready to Ride',
+    'starting': 'Starting',
+    'running': 'Running',
+    'stopping': 'Stopping',
+    'openTank': 'Open Tank',
+    'fuelTank': 'Fuel Tank',
+    'openTrunk': 'Open Trunk',
+    'storageBox': 'Storage Box',
+    'dashTitle': 'Dashboard Display',
+    'dashSub': 'Choose your preferred meter style',
+    'navHome': 'Home',
+    'navHistory': 'History',
+    'navSettings': 'Settings',
+    'navAbout': 'About',
+    'simTank': 'Saved in the app only. The tank was not opened on the scooter.',
+    'simTrunk': 'Saved in the app only. The trunk was not opened on the scooter.',
+    'historyEmpty': 'No rides yet',
+    'historyEmptyBody': 'A start then stop is stored on this phone. It is not a reading from the scooter.',
+    'linkSection': 'Preview connection',
+    'simHint': 'This state lives in the app until the scooter protocol is known. It is not a live link.',
+    'language': 'Language',
+    'clusterThemes': 'Full gauge themes',
+    'dashPage': 'Dashboard style',
+    'photoPick': 'Choose image',
+    'photoReplace': 'Replace image',
+    'photoRemove': 'Remove image',
+    'photoScale': 'Image size',
+    'rideLogged': 'Phone ride',
+    'menuConnect': 'Display link',
+    'menuMap': 'Map QR',
+    'menuBike': 'Scooter lock',
   },
 };
