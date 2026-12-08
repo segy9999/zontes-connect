@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zontes_connect/core/protocol/carbit_frame.dart';
+import 'package:zontes_connect/core/protocol/carbit_phone.dart';
 
 void main() {
   test('hello frame matches the NConnect 0.14.10 call', () {
@@ -27,5 +28,15 @@ void main() {
     );
     expect(carbitJsonField('{"sn":"06k8","client_set":"easy_conn"}', 'sn'), '06k8');
     expect(carbitJsonField('{"sn":"06k8","client_set":"easy_conn"}', 'client_set'), 'easy_conn');
+  });
+
+  test('dash introduction uses the NConnect 65552 fields', () {
+    final intro = CarbitPhone().intro('A003');
+    expect(intro.startsWith('{"pxcVersion":"1.0.2","phoneUUID":'), isTrue);
+    expect(intro.contains('"phoneOs":"Android","package":"com.cfmoto.cfmotointernational","versionCode":126,"token":0,'), isTrue);
+    expect(intro.contains('"bluetoothName":"NConnect","supportH264IFrame":true,"supportFunction":0}'), isTrue);
+    final key = carbitJsonField(intro, 'pubkey');
+    expect(key, isNotNull);
+    expect(base64Decode(key!).first, 0x30);
   });
 }

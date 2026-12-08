@@ -38,11 +38,10 @@ enum DashRoute {
   ]
 
   static func gateway() -> String? {
-    let routed = en0Gateways()
-    if let match = routed.first(where: isDash) {
+    if let match = routeGateways().first(where: isDash) {
       return match
     }
-    if let local = en0Address(), isDash(local) {
+    if let local = wifiAddress() {
       return fallback(local)
     }
     return nil
@@ -62,7 +61,7 @@ enum DashRoute {
   private static let rtaDestination: Int32 = 0x1
   private static let rtaGateway: Int32 = 0x2
 
-  private static func en0Gateways() -> [String] {
+  private static func routeGateways() -> [String] {
     var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, AF_INET, NET_RT_FLAGS, rtaGateway]
     var length = 0
     if sysctl(&mib, 6, nil, &length, nil, 0) != 0 || length <= 0 {
@@ -81,8 +80,8 @@ enum DashRoute {
       let index = buffer.load(fromByteOffset: offset + 4, as: UInt16.self)
       let addrs = buffer.load(fromByteOffset: offset + 12, as: Int32.self)
       var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
-      if if_indextoname(UInt32(index), &name) != nil, String(cString: name) == "en0" {
-        if let ip = gatewayAddress(buffer, offset + routeHeader, addrs, offset + size), ip != "0.0.0.0" {
+      if if_indextoname(UInt32(index), &name) != nil {
+        if let ip = gatewayAddress(buffer, offset + routeHeader, addrs, offset + size), isDash(ip) {
           found.append(ip)
         }
       }
@@ -123,19 +122,18 @@ enum DashRoute {
     return ip.isEmpty ? nil : ip
   }
 
-  private static func en0Address() -> String? {
+  private static func wifiAddress() -> String? {
     var head: UnsafeMutablePointer<ifaddrs>?
     guard getifaddrs(&head) == 0, let first = head else { return nil }
     defer { freeifaddrs(head) }
     var cursor: UnsafeMutablePointer<ifaddrs>? = first
     while let current = cursor {
-      let iface = String(cString: current.pointee.ifa_name)
-      if iface == "en0", let addr = current.pointee.ifa_addr, addr.pointee.sa_family == sa_family_t(AF_INET) {
+      if let addr = current.pointee.ifa_addr, addr.pointee.sa_family == sa_family_t(AF_INET) {
         var address = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
         var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
         if inet_ntop(AF_INET, &address, &text, socklen_t(INET_ADDRSTRLEN)) != nil {
           let ip = String(cString: text)
-          if !ip.isEmpty { return ip }
+          if isDash(ip) { return ip }
         }
       }
       cursor = current.pointee.ifa_next

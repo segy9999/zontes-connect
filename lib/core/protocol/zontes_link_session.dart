@@ -8,6 +8,7 @@ import 'package:zontes_connect/core/models/wifi_credentials.dart';
 import 'package:zontes_connect/core/platform/dash_lan.dart';
 import 'package:zontes_connect/core/platform/device_permissions.dart';
 import 'package:zontes_connect/core/protocol/carbit_frame.dart';
+import 'package:zontes_connect/core/protocol/carbit_phone.dart';
 import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
 
 /// ترتيب NConnect 0.14.10 في `C0429Go.start` و `C0303Eo`:
@@ -23,6 +24,7 @@ class ZontesLinkSession {
   final _steps = StreamController<LinkStep>.broadcast();
   final _servers = <ServerSocket>[];
   final _open = <Socket>[];
+  final _phone = CarbitPhone();
   var _closed = false;
   var _dashCalled = false;
 
@@ -124,7 +126,9 @@ class ZontesLinkSession {
       server.listen((socket) {
         _open.add(socket);
         _dashCalled = true;
-        _emit(LinkPhase.linked, 'الشاشة اتصلت بالموبايل على المنفذ $port');
+        final peer = _peer(socket.remoteAddress.address);
+        if (peer != null) rememberDashPeer(peer);
+        _emit(LinkPhase.linked, peer == null ? 'الشاشة اتصلت بالموبايل على المنفذ $port' : 'الشاشة $peer اتصلت على المنفذ $port');
         if (port == carbitControlPort) {
           unawaited(_serveControl(socket));
         }
@@ -165,8 +169,18 @@ class ZontesLinkSession {
       while (!_closed) {
         final frame = await reader.next();
         if (frame == null) return;
-        if (frame.cmd == carbitSnCmd) {
-          socket.add(carbitFrame(frame.cmd + 1, const []));
+        if (frame.cmd == 65536) {
+          _ack(socket, frame.cmd);
+          await socket.flush();
+          _emit(LinkPhase.linked, 'قناة التحكم اتفتحت');
+        } else if (frame.cmd == 65552) {
+          final huid = carbitJsonField(frame.text, 'HUID') ?? '';
+          final name = carbitJsonField(frame.text, 'HUName') ?? '';
+          socket.add(carbitFrame(frame.cmd + 1, utf8.encode(_phone.intro(huid))));
+          await socket.flush();
+          _emit(LinkPhase.linked, name.isEmpty ? 'الشاشة عرّفت نفسها' : 'اتصلت شاشة $name');
+        } else if (frame.cmd == carbitSnCmd) {
+          _ack(socket, frame.cmd);
           final id = carbitJsonField(frame.text, 'sn') ?? '';
           final client = carbitJsonField(frame.text, 'client_set') ?? 'easy_conn';
           socket.add(carbitFrame(carbitSnResultCmd, utf8.encode(carbitSnJson(id, client))));
@@ -175,12 +189,21 @@ class ZontesLinkSession {
         } else if (frame.cmd == carbitNetCmd) {
           socket.add(carbitFrame(frame.cmd + 1, utf8.encode('{"status":0}')));
           await socket.flush();
-        } else if (frame.cmd == carbitCarDataCmd || frame.cmd == 66464 || frame.cmd == 66720 || frame.cmd == 66608) {
-          socket.add(carbitFrame(frame.cmd + 1, const []));
+        } else if ((frame.cmd & 1) == 0) {
+          _ack(socket, frame.cmd);
           await socket.flush();
         }
       }
     } catch (_) {}
+  }
+
+  void _ack(Socket socket, int cmd) {
+    socket.add(carbitFrame(cmd + 1, const []));
+  }
+
+  String? _peer(String host) {
+    final value = host.startsWith('::ffff:') ? host.substring(7) : host;
+    return isDashPrefix(value) ? value : null;
   }
 
   Future<String?> _phoneIp() async {
