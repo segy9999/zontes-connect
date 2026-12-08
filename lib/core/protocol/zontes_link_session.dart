@@ -10,23 +10,9 @@ import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
 ///
 /// 1. اسم الشبكة والباسورد من QR الشاشة الرئيسية (رابط Carbit أو WIFI:)
 /// 2. ادخل الـ Wi‑Fi (مش Wi‑Fi Direct / مش المنفذ 10711)
-/// 3. استكشف عنوان الشاشة (`carbit_scout`)
-/// 4. افتح **TCP 10930** — مسار Carbit PXC
-/// 5. انتظر ACK حتى 6 ثوانٍ (`carbit-accept` / `carbit-beat`)
+/// 3. كار بلاي بيبدأ من شاشة السكوتر بعد دخول الواي فاي. التطبيق مش بيجرب قائمة بورتات.
 class ZontesLinkSession {
   ZontesLinkSession();
-
-  /// عناوين ظهرت حرفياً في NConnect؛ الأولوية لبوابة الشبكة الحالية ثم 192.168.3.1
-  static const scoutHosts = <String>[
-    '192.168.3.1',
-    '192.168.49.1',
-    '192.168.43.1',
-    '192.168.4.1',
-    '192.168.0.1',
-    '192.168.10.1',
-    '192.168.100.1',
-    '192.168.2.1',
-  ];
 
   final _steps = StreamController<LinkStep>.broadcast();
   Socket? _mirror;
@@ -43,10 +29,8 @@ class ZontesLinkSession {
     _emit(LinkPhase.checkSsid, 'شبكة الشاشة ${creds.ssid}');
 
     if (Platform.isIOS) {
-      _emit(
-        LinkPhase.joiningWifi,
-        'الآيفون بيدخل شبكة ${creds.ssid} من الإعدادات. الباسورد ${creds.password}. بعد الدخول التطبيق يدور على الشاشة.',
-      );
+      _emit(LinkPhase.waitingDash, 'carplayReady');
+      return;
     } else {
       _emit(LinkPhase.joiningWifi, 'دخول ${creds.ssid}');
       try {
@@ -73,34 +57,27 @@ class ZontesLinkSession {
       await Future<void>.delayed(NConnectZontesConstants.dashWifiBootDelay);
     }
 
-    final hosts = await _scoutOrder();
-    _emit(LinkPhase.scouting, 'بحث عن الشاشة على المنفذ ${NConnectZontesConstants.carbitMirrorPort}');
+    final gateway = await _currentGateway();
+    if (gateway == null) {
+      _emit(LinkPhase.waitingDash, 'carplayReady');
+      return;
+    }
+    _emit(LinkPhase.scouting, 'carplayReady');
 
     Socket? socket;
-    String? hit;
-    for (final host in hosts) {
-      _emit(LinkPhase.scouting, 'تجربة $host:${NConnectZontesConstants.carbitMirrorPort}');
-      try {
-        socket = await Socket.connect(
-          host,
-          NConnectZontesConstants.carbitMirrorPort,
-          timeout: const Duration(milliseconds: 1200),
-        );
-        hit = host;
-        break;
-      } catch (_) {}
-    }
-
-    if (socket == null || hit == null) {
-      _emit(
-        LinkPhase.failed,
-        'مفيش حد فاتح 10930. استنى دقيقة بعد تدوير السكوتر وحاول تاني.',
+    try {
+      socket = await Socket.connect(
+        gateway,
+        NConnectZontesConstants.carbitMirrorPort,
+        timeout: const Duration(milliseconds: 1200),
       );
+    } catch (_) {
+      _emit(LinkPhase.waitingDash, 'carplayReady');
       return;
     }
 
     _mirror = socket;
-    _emit(LinkPhase.waitingAck, 'متصل بـ $hit:10930 — انتظار ACK (6 ث)');
+    _emit(LinkPhase.waitingAck, 'متصل بـ $gateway:10930 — انتظار رد الشاشة');
 
     final ack = await _readAck(socket);
     if (ack.isEmpty) {
@@ -109,7 +86,7 @@ class ZontesLinkSession {
         'السوكت مفتوح ومفيش ACK لسه. NConnect بيفشل الخطوة دي بعد 6 ث لو الشاشة ما ردتش.',
       );
     } else {
-      _emit(LinkPhase.linked, 'الشاشة ردت ${ack.length} بايت من $hit:10930');
+      _emit(LinkPhase.linked, 'الشاشة ردت ${ack.length} بايت من $gateway:10930');
     }
 
     _beat?.cancel();
@@ -125,17 +102,12 @@ class ZontesLinkSession {
     _emit(LinkPhase.idle, 'اتقفل');
   }
 
-  Future<List<String>> _scoutOrder() async {
-    final ordered = <String>[];
+  Future<String?> _currentGateway() async {
     try {
-      final ip = await WiFiForIoTPlugin.getIP();
-      final gateway = _gatewayFrom(ip);
-      if (gateway != null) ordered.add(gateway);
-    } catch (_) {}
-    for (final host in scoutHosts) {
-      if (!ordered.contains(host)) ordered.add(host);
+      return _gatewayFrom(await WiFiForIoTPlugin.getIP());
+    } catch (_) {
+      return null;
     }
-    return ordered;
   }
 
   String? _gatewayFrom(String? ip) {

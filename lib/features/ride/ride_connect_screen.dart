@@ -136,7 +136,11 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
               subtitle: _ssid == null ? lang.t('rideFirst') : '${lang.t('rideSaved')} $_ssid',
             ),
             const SizedBox(height: 12),
-            if (_step?.message != null) ...[
+            if (_ssid != null) ...[
+              const SizedBox(height: 10),
+              Text(lang.t('carplayReady'), style: const TextStyle(color: ZcColors.gold, height: 1.35)),
+            ],
+            if (_step != null && _step!.message != 'carplayReady') ...[
               const SizedBox(height: 10),
               Text(_step!.message, style: const TextStyle(color: ZcColors.sub)),
             ],

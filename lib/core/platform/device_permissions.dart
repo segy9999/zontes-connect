@@ -17,11 +17,5 @@ Future<bool> requestDevicePermissions() async {
           Permission.locationWhenInUse,
         ];
   final result = await permissions.request();
-  if (Platform.isIOS) {
-    try {
-      final socket = await Socket.connect('192.168.3.1', 10930, timeout: const Duration(milliseconds: 500));
-      socket.destroy();
-    } catch (_) {}
-  }
   return result.values.every((status) => status.isGranted || status.isLimited);
 }
