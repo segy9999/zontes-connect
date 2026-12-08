@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/protocol/ble_bike_client.dart';
+import 'package:zontes_connect/core/platform/dash_lan.dart';
 import 'package:zontes_connect/core/protocol/dash_dvr.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 
@@ -28,6 +30,18 @@ class _DvrScreenState extends State<DvrScreen> {
   List<DashClip> _clips = const [];
   String? _date;
   String? _time;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_probeLan());
+  }
+
+  Future<void> _probeLan() async {
+    final hosts = await dashDvrHostCandidates();
+    if (!mounted || hosts.isEmpty) return;
+    setState(() => _where = hosts.take(3).join(' · '));
+  }
 
   Future<void> _wake() async {
     try {

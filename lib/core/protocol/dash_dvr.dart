@@ -92,10 +92,10 @@ class DashDvr {
     }
     final client = HttpClient();
     try {
-      final request = await client.postUrl(uri).timeout(const Duration(seconds: 8));
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 15));
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
       request.add(utf8.encode(body));
-      final response = await request.close().timeout(const Duration(seconds: 12));
+      final response = await request.close().timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) return null;
       return await response.transform(utf8.decoder).join();
     } catch (_) {

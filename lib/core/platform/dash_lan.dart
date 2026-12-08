@@ -23,12 +23,20 @@ String? dashPeerHost;
 
 bool isDashPrefix(String ip) => dashLanPrefixes.any(ip.startsWith);
 
-void rememberDashPeer(String host) {
+/// بوابة الكاميرا في NConnect دائماً آخر خانة = 1 لشبكة الشاشة.
+String? dashSubnetGateway(String host) {
   final value = host.startsWith('::ffff:') ? host.substring(7) : host;
-  if (isDashPrefix(value)) {
-    dashPeerHost = value;
-    unawaited(_saveDashHost(value));
-  }
+  if (!isDashPrefix(value)) return null;
+  final parts = value.split('.');
+  if (parts.length != 4) return null;
+  return '${parts[0]}.${parts[1]}.${parts[2]}.1';
+}
+
+void rememberDashPeer(String host) {
+  final gateway = dashSubnetGateway(host);
+  if (gateway == null) return;
+  dashPeerHost = gateway;
+  unawaited(_saveDashHost(gateway));
 }
 
 Future<void> rememberDashGateway(String host) async {

@@ -179,8 +179,9 @@ enum DashRoute {
     request.httpBody = body.data(using: .utf8)
     let config = URLSessionConfiguration.ephemeral
     config.allowsCellularAccess = false
-    config.timeoutIntervalForRequest = 8
-    config.timeoutIntervalForResource = 12
+    config.waitsForConnectivity = true
+    config.timeoutIntervalForRequest = 15
+    config.timeoutIntervalForResource = 15
     let session = URLSession(configuration: config)
     session.dataTask(with: request) { data, response, error in
       guard error == nil,
@@ -201,7 +202,9 @@ enum DashRoute {
     defer { freeifaddrs(head) }
     var cursor: UnsafeMutablePointer<ifaddrs>? = first
     while let current = cursor {
-      if let addr = current.pointee.ifa_addr, addr.pointee.sa_family == sa_family_t(AF_INET) {
+      let ifName = String(cString: current.pointee.ifa_name)
+      let isWifi = ifName == "en0" || ifName.hasPrefix("en")
+      if isWifi, let addr = current.pointee.ifa_addr, addr.pointee.sa_family == sa_family_t(AF_INET) {
         var address = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
         var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
         if inet_ntop(AF_INET, &address, &text, socklen_t(INET_ADDRSTRLEN)) != nil {
