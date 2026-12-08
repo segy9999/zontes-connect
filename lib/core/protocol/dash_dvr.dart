@@ -22,25 +22,33 @@ class DashDvr {
 
   final String endpoint;
 
-  Future<List<DashClip>> load() async {
-    final datesBody = await _post('{"previewType":"front","METHOD":"VIDEO.DATE"}');
-    if (datesBody == null) throw DashDvrException('dvrOffline');
-    final dates = dvrDateList(datesBody);
-    final clips = <DashClip>[];
-    for (final date in dates.take(8)) {
-      final timesBody = await _post('{"METHOD":"VIDEO.TIME","date":"$date","previewType":"front"}');
-      if (timesBody == null) continue;
-      for (final time in dvrTimeList(timesBody).take(8)) {
-        final listBody = await _post(
-          '{"date":"$date","index":0,"num":40,"previewType":"front","sort":"des","time":"$time","METHOD":"VIDEO.INFO.LIST"}',
-        );
-        if (listBody == null) continue;
-        clips.addAll(dvrClipList(listBody));
-        if (clips.length >= 40) return clips;
-      }
-    }
-    return clips;
+  Future<List<String>> dates(String camera) async {
+    final body = await _postJson({'previewType': camera, 'METHOD': 'VIDEO.DATE'});
+    if (body == null) throw DashDvrException('dvrOffline');
+    return dvrDateList(body);
   }
+
+  Future<List<String>> times(String camera, String date) async {
+    final body = await _postJson({'METHOD': 'VIDEO.TIME', 'date': date, 'previewType': camera});
+    if (body == null) throw DashDvrException('dvrOffline');
+    return dvrTimeList(body);
+  }
+
+  Future<List<DashClip>> clips(String camera, String date, String time) async {
+    final body = await _postJson({
+      'date': date,
+      'index': 0,
+      'num': 120,
+      'previewType': camera,
+      'sort': 'des',
+      'time': time,
+      'METHOD': 'VIDEO.INFO.LIST',
+    });
+    if (body == null) throw DashDvrException('dvrOffline');
+    return dvrClipList(body);
+  }
+
+  Future<String?> _postJson(Map<String, Object> body) => _post(jsonEncode(body));
 
   Future<String?> _post(String body) async {
     final client = HttpClient();

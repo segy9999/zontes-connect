@@ -51,6 +51,10 @@
 	</dict>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>اختيار صورة خلفية العداد</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>App-Prefs</string>
