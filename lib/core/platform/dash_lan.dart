@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
+
+const _dashHostKey = 'zc_dash_gateway';
 
 const _channel = MethodChannel('zontes_connect/lan');
 
@@ -21,7 +25,26 @@ bool isDashPrefix(String ip) => dashLanPrefixes.any(ip.startsWith);
 
 void rememberDashPeer(String host) {
   final value = host.startsWith('::ffff:') ? host.substring(7) : host;
-  if (isDashPrefix(value)) dashPeerHost = value;
+  if (isDashPrefix(value)) {
+    dashPeerHost = value;
+    unawaited(_saveDashHost(value));
+  }
+}
+
+Future<void> rememberDashGateway(String host) async {
+  if (!isDashPrefix(host)) return;
+  dashPeerHost = host;
+  await _saveDashHost(host);
+}
+
+Future<void> _saveDashHost(String host) async {
+  await (await SharedPreferences.getInstance()).setString(_dashHostKey, host);
+}
+
+Future<String?> _loadDashHost() async {
+  final saved = (await SharedPreferences.getInstance()).getString(_dashHostKey);
+  if (saved != null && isDashPrefix(saved)) return saved;
+  return null;
 }
 
 class DashLan {
@@ -35,13 +58,50 @@ class DashLan {
 Future<DashLan> readDashLan({bool bind = false}) async {
   try {
     final host = await _channel.invokeMethod<String>(bind ? 'bind' : 'gateway');
-    if (host != null && isDashPrefix(host)) return DashLan(host, fromRoute: true);
+    if (host != null && isDashPrefix(host)) {
+      await rememberDashGateway(host);
+      return DashLan(host, fromRoute: true);
+    }
   } catch (_) {}
   final local = await _interfaceGateway();
-  if (local != null) return DashLan(local, fromRoute: true);
+  if (local != null) {
+    await rememberDashGateway(local);
+    return DashLan(local, fromRoute: true);
+  }
   final peer = dashPeerHost;
   if (peer != null) return DashLan(peer, fromRoute: true);
+  final saved = await _loadDashHost();
+  if (saved != null) return DashLan(saved, fromRoute: true);
   return const DashLan(NConnectZontesConstants.dvrHost, fromRoute: false);
+}
+
+/// ترتيب NConnect: بوابة المسار، ثم عنوان الاتصال المحفوظ، ثم الافتراضي.
+Future<List<String>> dashDvrHostCandidates() async {
+  final seen = <String>{};
+  final out = <String>[];
+  void add(String? host) {
+    if (host == null || !isDashPrefix(host)) return;
+    if (seen.add(host)) out.add(host);
+  }
+
+  try {
+    add(await _channel.invokeMethod<String>('gateway'));
+  } catch (_) {}
+  add(await _interfaceGateway());
+  add(dashPeerHost);
+  add(await _loadDashHost());
+  add(NConnectZontesConstants.dvrHost);
+  return out;
+}
+
+/// على iOS: POST للكاميرا من غير 5G — نفس ربط NConnect بشبكة الواي فاي.
+Future<String?> dashDvrPost(String host, String body) async {
+  if (!Platform.isIOS) return null;
+  try {
+    return await _channel.invokeMethod<String>('dvrPost', {'host': host, 'body': body});
+  } catch (_) {
+    return null;
+  }
 }
 
 /// نفس فرع `C5006j91.m9468q` لما المسار من غير بوابة: آخر خانة من عنوان الواجهة تبقى 1.

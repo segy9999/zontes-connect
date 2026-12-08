@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -59,6 +60,7 @@ class DashDvr {
         final text = await _post(target, body);
         if (text != null) {
           lastEndpoint = target;
+          unawaited(rememberDashGateway(Uri.parse(target).host));
           return text;
         }
       }
@@ -74,8 +76,7 @@ class DashDvr {
       final host = Uri.parse(fixed).host;
       return [host.isEmpty ? NConnectZontesConstants.dvrHost : host];
     }
-    final lan = await readDashLan(bind: Platform.isAndroid);
-    return [lan.host];
+    return dashDvrHostCandidates();
   }
 
   Future<void> _unbindWifi() async {
@@ -84,9 +85,14 @@ class DashDvr {
   }
 
   Future<String?> _post(String target, String body) async {
+    final uri = Uri.parse(target);
+    if (Platform.isIOS) {
+      final native = await dashDvrPost(uri.host, body);
+      if (native != null) return native;
+    }
     final client = HttpClient();
     try {
-      final request = await client.postUrl(Uri.parse(target)).timeout(const Duration(seconds: 8));
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 8));
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
       request.add(utf8.encode(body));
       final response = await request.close().timeout(const Duration(seconds: 12));

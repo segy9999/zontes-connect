@@ -23,6 +23,14 @@ import UIKit
         result(DashRoute.gateway())
       case "unbind":
         result(nil)
+      case "dvrPost":
+        guard let args = call.arguments as? [String: Any],
+              let host = args["host"] as? String,
+              let body = args["body"] as? String else {
+          result(nil)
+          return
+        }
+        DashRoute.dvrPost(host: host, body: body, result: result)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -59,7 +67,7 @@ import UIKit
 
 /// بوابة واجهة الواي فاي en0 من جدول التوجيه، مش تخمين عنوان.
 enum DashRoute {
-  private static let prefixes = [
+  fileprivate static let prefixes = [
     "192.168.3.", "192.168.2.", "192.168.49.", "192.168.43.",
     "192.168.10.", "192.168.4.", "192.72.1.",
   ]
@@ -157,6 +165,34 @@ enum DashRoute {
     guard inet_ntop(AF_INET, &address, &text, socklen_t(INET_ADDRSTRLEN)) != nil else { return nil }
     let ip = String(cString: text)
     return ip.isEmpty ? nil : ip
+  }
+
+  static func dvrPost(host: String, body: String, result: @escaping FlutterResult) {
+    guard DashRoute.prefixes.contains(where: { host.hasPrefix($0) }),
+          let url = URL(string: "http://\(host):7686") else {
+      result(nil)
+      return
+    }
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+    request.httpBody = body.data(using: .utf8)
+    let config = URLSessionConfiguration.ephemeral
+    config.allowsCellularAccess = false
+    config.timeoutIntervalForRequest = 8
+    config.timeoutIntervalForResource = 12
+    let session = URLSession(configuration: config)
+    session.dataTask(with: request) { data, response, error in
+      guard error == nil,
+            let http = response as? HTTPURLResponse,
+            http.statusCode == 200,
+            let data = data,
+            let text = String(data: data, encoding: .utf8) else {
+        DispatchQueue.main.async { result(nil) }
+        return
+      }
+      DispatchQueue.main.async { result(text) }
+    }.resume()
   }
 
   private static func wifiAddress() -> String? {
