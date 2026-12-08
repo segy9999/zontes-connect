@@ -1,95 +1,87 @@
+import CoreGraphics
 import CoreMedia
+import CoreText
+import CoreVideo
 import Foundation
-import ReplayKit
+import QuartzCore
 import VideoToolbox
 
-/// طابور إطارات H.264 مثل `C3548zp` في NConnect؛ المصدر ReplayKit + VideoToolbox على iOS.
+/// سطح بمقاس الشاشة زي العرض الافتراضي في NConnect، مش تسجيل شاشة الآيفون.
+/// تسجيل ReplayKit مع Flutter بيطلع أسود، والعداد بيترسم هنا ويتشفّر H.264.
 final class CarbitH264Capture: NSObject {
   static let shared = CarbitH264Capture()
 
   private let lock = NSLock()
   private var queue: [Data] = []
-  private var lastKeyframe: Data?
   private var session: VTCompressionSession?
-  private var width: Int32 = 0
-  private var height: Int32 = 0
-  private var encoding = false
-  private var captureActive = false
+  private var width: Int = 800
+  private var height: Int = 480
+  private var timer: DispatchSourceTimer?
+  private var frameIndex: Int64 = 0
+  private let drawQueue = DispatchQueue(label: "zontes.carbit.h264")
 
   func prepare(completion: @escaping (Bool) -> Void) {
-    let recorder = RPScreenRecorder.shared()
-    recorder.isMicrophoneEnabled = false
-    guard recorder.isAvailable else {
-      DispatchQueue.main.async { completion(false) }
-      return
-    }
-    if captureActive {
-      DispatchQueue.main.async { completion(true) }
-      return
-    }
-    recorder.startCapture(handler: { [weak self] sample, type, _ in
-      guard let self = self, type == .video, self.encoding else { return }
-      self.encode(sample: sample)
-    }, completionHandler: { error in
-      self.captureActive = error == nil
-      DispatchQueue.main.async { completion(error == nil) }
-    })
+    DispatchQueue.main.async { completion(true) }
   }
 
   func start(width: Int, height: Int) {
-    stopEncoder()
-    self.width = Int32(max(16, width & ~15))
-    self.height = Int32(max(16, height & ~15))
-    encoding = true
-    lock.lock()
-    queue.removeAll()
-    lock.unlock()
-    setupEncoder()
+    let nextWidth = max(16, width & ~15)
+    let nextHeight = max(16, height & ~15)
+    drawQueue.async { [weak self] in
+      guard let self else { return }
+      if self.session != nil, self.width == nextWidth, self.height == nextHeight { return }
+      self.width = nextWidth
+      self.height = nextHeight
+      self.stopEncoder()
+      self.setupEncoder()
+      self.startClock()
+    }
   }
 
   func poll(timeoutMs: Int) -> Data? {
-    let deadline = Date().addingTimeInterval(Double(timeoutMs) / 1000.0)
-    while Date() < deadline {
-      lock.lock()
-      if !queue.isEmpty {
-        let frame = queue.removeFirst()
-        lock.unlock()
-        return frame
-      }
-      let stale = lastKeyframe
-      lock.unlock()
-      if let stale, timeoutMs >= 250 {
-        return stale
-      }
-      Thread.sleep(forTimeInterval: 0.02)
-    }
     lock.lock()
     defer { lock.unlock() }
-    return queue.first
+    if queue.isEmpty { return nil }
+    return queue.removeFirst()
   }
 
   func stop() {
-    encoding = false
-    stopEncoder()
-    if captureActive {
-      RPScreenRecorder.shared().stopCapture { _ in }
-      captureActive = false
+    drawQueue.sync {
+      timer?.cancel()
+      timer = nil
+      stopEncoder()
     }
     lock.lock()
     queue.removeAll()
-    lastKeyframe = nil
     lock.unlock()
+  }
+
+  private func startClock() {
+    timer?.cancel()
+    let clock = DispatchSource.makeTimerSource(queue: drawQueue)
+    clock.schedule(deadline: .now(), repeating: .milliseconds(66))
+    clock.setEventHandler { [weak self] in
+      self?.renderFrame()
+    }
+    timer = clock
+    clock.resume()
   }
 
   private func setupEncoder() {
     var newSession: VTCompressionSession?
+    let bufferAttrs: [CFString: Any] = [
+      kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+      kCVPixelBufferWidthKey: width,
+      kCVPixelBufferHeightKey: height,
+      kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+    ]
     let status = VTCompressionSessionCreate(
       allocator: kCFAllocatorDefault,
-      width: width,
-      height: height,
+      width: Int32(width),
+      height: Int32(height),
       codecType: kCMVideoCodecType_H264,
       encoderSpecification: nil,
-      imageBufferAttributes: nil,
+      imageBufferAttributes: bufferAttrs as CFDictionary,
       compressedDataAllocator: nil,
       outputCallback: CarbitH264Capture.encodeOutput,
       refcon: Unmanaged.passUnretained(self).toOpaque(),
@@ -98,8 +90,12 @@ final class CarbitH264Capture: NSObject {
     guard status == noErr, let newSession else { return }
     session = newSession
     VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
+    VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
     VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_Baseline_AutoLevel)
+    VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: 15 as CFNumber)
+    VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: 15 as CFNumber)
     VTCompressionSessionPrepareToEncodeFrames(newSession)
+    frameIndex = 0
   }
 
   private func stopEncoder() {
@@ -110,26 +106,99 @@ final class CarbitH264Capture: NSObject {
     }
   }
 
-  private func encode(sample: CMSampleBuffer) {
-    guard let session, let imageBuffer = CMSampleBufferGetImageBuffer(sample) else { return }
-    let presentation = CMSampleBufferGetPresentationTimeStamp(sample)
+  private func renderFrame() {
+    guard let session else { return }
+    var pixel: CVPixelBuffer?
+    let attrs: [CFString: Any] = [
+      kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+      kCVPixelBufferWidthKey: width,
+      kCVPixelBufferHeightKey: height,
+      kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+    ]
+    guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &pixel) == kCVReturnSuccess,
+          let pixel else { return }
+    drawGauge(into: pixel)
+    let pts = CMTime(value: frameIndex, timescale: 15)
+    frameIndex += 1
+    let force = (frameIndex % 15 == 1)
+    let options: CFDictionary? = force
+      ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
+      : nil
     VTCompressionSessionEncodeFrame(
       session,
-      imageBuffer: imageBuffer,
-      presentationTimeStamp: presentation,
-      duration: .invalid,
-      frameProperties: nil,
+      imageBuffer: pixel,
+      presentationTimeStamp: pts,
+      duration: CMTime(value: 1, timescale: 15),
+      frameProperties: options,
       sourceFrameRefcon: nil,
       infoFlagsOut: nil
     )
   }
 
-  private func appendFrame(_ data: Data, key: Bool) {
+  private func drawGauge(into pixel: CVPixelBuffer) {
+    CVPixelBufferLockBaseAddress(pixel, [])
+    defer { CVPixelBufferUnlockBaseAddress(pixel, []) }
+    guard let base = CVPixelBufferGetBaseAddress(pixel) else { return }
+    let bytesPerRow = CVPixelBufferGetBytesPerRow(pixel)
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    guard let context = CGContext(
+      data: base,
+      width: width,
+      height: height,
+      bitsPerComponent: 8,
+      bytesPerRow: bytesPerRow,
+      space: colorSpace,
+      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+    ) else { return }
+    context.setFillColor(CGColor(red: 0.04, green: 0.06, blue: 0.10, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    let w = CGFloat(width)
+    let h = CGFloat(height)
+    let radius = min(w, h) * 0.34
+    let center = CGPoint(x: w * 0.32, y: h * 0.50)
+    context.setStrokeColor(CGColor(red: 0.15, green: 0.75, blue: 0.85, alpha: 1))
+    context.setLineWidth(max(4, h * 0.012))
+    context.addArc(center: center, radius: radius, startAngle: .pi * 0.75, endAngle: .pi * 2.25, clockwise: false)
+    context.strokePath()
+    let now = Date()
+    let clock = DateFormatter()
+    clock.dateFormat = "HH:mm"
+    let stamp = clock.string(from: now)
+    draw(
+      "E368",
+      in: CGRect(x: w * 0.58, y: h * 0.62, width: w * 0.36, height: h * 0.16),
+      size: h * 0.09,
+      context: context
+    )
+    draw(
+      stamp,
+      in: CGRect(x: w * 0.58, y: h * 0.28, width: w * 0.36, height: h * 0.28),
+      size: h * 0.18,
+      context: context
+    )
+    draw(
+      "km/h",
+      in: CGRect(x: center.x - radius, y: center.y - radius * 0.55, width: radius * 2, height: radius * 0.4),
+      size: h * 0.07,
+      context: context
+    )
+  }
+
+  private func draw(_ text: String, in rect: CGRect, size: CGFloat, context: CGContext) {
+    let font = CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
+    let color = CGColor(red: 0.85, green: 0.95, blue: 1, alpha: 1)
+    let attrs: [NSAttributedString.Key: Any] = [
+      .font: font,
+      .foregroundColor: color,
+    ]
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+    context.textPosition = CGPoint(x: rect.minX, y: rect.minY)
+    CTLineDraw(line, context)
+  }
+
+  private func appendFrame(_ data: Data) {
     lock.lock()
-    if key { lastKeyframe = data }
-    if queue.count >= 15 {
-      queue.removeFirst()
-    }
+    if queue.count >= 8 { queue.removeFirst() }
     queue.append(data)
     lock.unlock()
   }
@@ -137,24 +206,53 @@ final class CarbitH264Capture: NSObject {
   private static let encodeOutput: VTCompressionOutputCallback = { refCon, _, status, _, sampleBuffer in
     guard status == noErr, let refCon, let sampleBuffer else { return }
     let capture = Unmanaged<CarbitH264Capture>.fromOpaque(refCon).takeUnretainedValue()
-    guard let data = capture.annexB(from: sampleBuffer) else { return }
-    let key = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
-      .flatMap { ($0 as NSArray).firstObject as? [AnyHashable: Any] }
-      .flatMap { $0[kCMSampleAttachmentKey_NotSync] as? Bool }
-      .map { !$0 } ?? false
-    capture.appendFrame(data, key: key)
+    guard var data = capture.annexB(from: sampleBuffer) else { return }
+    let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+    let notSync = (attachments as NSArray?)?.firstObject as? [AnyHashable: Any]
+    let key = (notSync?[kCMSampleAttachmentKey_NotSync] as? Bool) != true
+    if key, var sets = capture.parameterSets(from: sampleBuffer) {
+      sets.append(data)
+      data = sets
+    }
+    capture.appendFrame(data)
+  }
+
+  private func parameterSets(from sample: CMSampleBuffer) -> Data? {
+    guard let format = CMSampleBufferGetFormatDescription(sample) else { return nil }
+    var count = 0
+    guard CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
+      format,
+      parameterSetIndex: 0,
+      parameterSetPointerOut: nil,
+      parameterSetSizeOut: nil,
+      parameterSetCountOut: &count,
+      nalUnitHeaderLengthOut: nil
+    ) == noErr, count > 0 else { return nil }
+    var out = Data()
+    for index in 0..<count {
+      var pointer: UnsafePointer<UInt8>?
+      var size = 0
+      guard CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
+        format,
+        parameterSetIndex: index,
+        parameterSetPointerOut: &pointer,
+        parameterSetSizeOut: &size,
+        parameterSetCountOut: nil,
+        nalUnitHeaderLengthOut: nil
+      ) == noErr, let pointer else { continue }
+      out.append(contentsOf: [0, 0, 0, 1])
+      out.append(pointer, count: size)
+    }
+    return out.isEmpty ? nil : out
   }
 
   private func annexB(from sample: CMSampleBuffer) -> Data? {
     guard let block = CMSampleBufferGetDataBuffer(sample) else { return nil }
     var length = 0
-    var data: UnsafeMutablePointer<Int8>?
-    guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &data) == noErr,
-          let data else { return nil }
-    let raw = Data(bytes: data, count: length)
-    if raw.starts(with: [0, 0, 0, 1]) || raw.starts(with: [0, 0, 1]) {
-      return raw
-    }
+    var dataPointer: UnsafeMutablePointer<Int8>?
+    guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &dataPointer) == noErr,
+          let dataPointer else { return nil }
+    let raw = Data(bytes: dataPointer, count: length)
     var out = Data()
     var offset = 0
     while offset + 4 <= raw.count {
@@ -162,10 +260,11 @@ final class CarbitH264Capture: NSObject {
         ptr.load(fromByteOffset: offset, as: UInt32.self).bigEndian
       }
       offset += 4
-      if nalLen == 0 || offset + Int(nalLen) > raw.count { break }
+      let size = Int(nalLen)
+      if size <= 0 || offset + size > raw.count { break }
       out.append(contentsOf: [0, 0, 0, 1])
-      out.append(raw.subdata(in: offset..<(offset + Int(nalLen))))
-      offset += Int(nalLen)
+      out.append(raw.subdata(in: offset..<(offset + size)))
+      offset += size
     }
     return out.isEmpty ? nil : out
   }

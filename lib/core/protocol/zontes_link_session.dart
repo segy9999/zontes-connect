@@ -32,6 +32,7 @@ class ZontesLinkSession {
   var _syncClock = false;
   var _channel = '';
   var _videoIndexed = false;
+  var _videoIndex = 0;
 
   Stream<LinkStep> get steps => _steps.stream;
 
@@ -42,12 +43,6 @@ class ZontesLinkSession {
       return;
     }
     _emit(LinkPhase.checkSsid, 'شبكة الشاشة ${creds.ssid}');
-    if (Platform.isIOS) {
-      final ok = await prepareCarbitCapture();
-      if (!ok) {
-        _emit(LinkPhase.waitingDash, 'اسمح بتسجيل الشاشة من الآيفون عشان الصورة تطلع على العداد زي NConnect.');
-      }
-    }
     await _join(creds);
     if (_closed) return;
 
@@ -226,6 +221,10 @@ class ZontesLinkSession {
   }
 
   Future<void> _serveVideo(Socket socket, {required bool dataPort}) async {
+    if (Platform.isIOS) {
+      await startCarbitCapture(800, 480);
+      _emit(LinkPhase.linked, 'عداد الشاشة بيتحضّر');
+    }
     final reader = _VideoReader(socket);
     try {
       while (!_closed) {
@@ -233,16 +232,18 @@ class ZontesLinkSession {
         if (command == null) return;
         final answer = carbitVideoAnswer(command);
         if (answer.kind == CarbitVideoKind.frame) {
-          if (Platform.isIOS) {
-            final frame = await pollCarbitFrame(timeoutMs: 250);
-            if (frame != null && frame.isNotEmpty) {
-              _writeVideoFrame(socket, frame);
-              await socket.flush();
-              _emit(LinkPhase.linked, 'إطار H.264 اتبعت للشاشة');
-            }
-          } else {
+          if (!Platform.isIOS) {
             _emit(LinkPhase.linked, 'الشاشة طلبت إطار صورة؛ الترميز متاح على الآيفون فقط.');
+            continue;
           }
+          final frame = await _nextFrame();
+          if (frame == null) {
+            _emit(LinkPhase.linked, 'الشاشة طلبت صورة ولسه الإطار مش جاهز');
+            continue;
+          }
+          _writeVideoFrame(socket, frame);
+          await socket.flush();
+          _emit(LinkPhase.linked, 'الصورة بتتبعت للشاشة');
           continue;
         }
         if (answer.kind == CarbitVideoKind.ignore || answer.bytes == null) continue;
@@ -265,11 +266,22 @@ class ZontesLinkSession {
     socket.add(carbitFrame(cmd + 1, const []));
   }
 
+  Future<Uint8List?> _nextFrame() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 8));
+    while (!_closed && DateTime.now().isBefore(deadline)) {
+      final frame = await pollCarbitFrame();
+      if (frame != null && frame.isNotEmpty) return frame;
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+    }
+    return null;
+  }
+
   void _writeVideoFrame(Socket socket, Uint8List frame) {
     if (_videoIndexed) {
       final head = ByteData(8);
       head.setUint32(0, frame.length + 4, Endian.little);
-      head.setUint32(4, 0, Endian.little);
+      head.setUint32(4, _videoIndex, Endian.little);
+      _videoIndex = (_videoIndex + 1) & 0x7fffffff;
       socket.add(head.buffer.asUint8List());
     } else {
       final head = ByteData(4);

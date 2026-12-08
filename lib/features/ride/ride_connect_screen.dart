@@ -117,9 +117,6 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
       if (mounted) setState(() => _step = step);
     });
     try {
-      if (Platform.isIOS) {
-        _emitLocal('لو ظهر طلب تسجيل الشاشة، اضغط اسمح عشان الصورة تطلع على العداد.');
-      }
       await _link.connect(creds);
     } finally {
       await sub.cancel();
