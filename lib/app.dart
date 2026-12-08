@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
+import 'package:zontes_connect/core/protocol/zontes_link_session.dart';
 import 'package:zontes_connect/features/shell/main_shell.dart';
 import 'package:zontes_connect/services/scooter_remote.dart';
 
@@ -68,6 +71,7 @@ class _ZontesConnectAppState extends State<ZontesConnectApp> {
   void initState() {
     super.initState();
     _lang.load();
+    unawaited(startSavedDashLink());
     _remote.load().whenComplete(_remote.watchNearby);
   }
 

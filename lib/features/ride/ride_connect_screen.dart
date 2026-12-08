@@ -37,7 +37,6 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
   final _parser = WifiQrParser();
   StreamSubscription<LinkStep>? _steps;
   LinkStep? _step;
-  var _busy = false;
   var _layout = 'split';
   String? _ssid;
 
@@ -45,10 +44,12 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
   void initState() {
     super.initState();
     _step = zontesLink.lastStep;
+    _ssid = CredentialsStore.cachedWifi?.ssid;
     _steps = zontesLink.steps.listen((step) {
       if (mounted) setState(() => _step = step);
     });
-    _loadSaved();
+    if (!zontesLink.linked) unawaited(startSavedDashLink());
+    unawaited(_loadSaved());
     unawaited(_loadLayout());
   }
 
@@ -64,8 +65,11 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
 
   Future<void> _loadSaved() async {
     final saved = await widget.store.loadWifi();
-    if (!mounted || saved == null) return;
-    setState(() => _ssid = saved.ssid);
+    if (!mounted) return;
+    setState(() => _ssid = saved?.ssid);
+    if (saved != null && !zontesLink.linked && !zontesLink.connecting) {
+      unawaited(zontesLink.connect(saved));
+    }
   }
 
   @override
@@ -83,9 +87,8 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
   }
 
   Future<void> _disconnect() async {
-    setState(() => _busy = true);
     await zontesLink.close();
-    if (mounted) setState(() => _busy = false);
+    if (mounted) setState(() {});
   }
 
   Future<void> _connectSaved() async {
@@ -115,7 +118,7 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
         SnackBar(
           content: Text(
             lockCode
-                ? 'ده كود الفتح والقفل. كار بلاي من كود الشاشة الرئيسية اللي مكتوب عليه Zontes Smart APP.'
+                ? 'ده كود الفتح والقفل. كار بلاي من كود الشاشة الرئيسية.'
                 : 'الكود ده مش فيه اسم شبكة الشاشة.',
           ),
         ),
@@ -128,6 +131,7 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
     if (!mounted) return;
     setState(() => _ssid = creds.ssid);
     if (Platform.isIOS) {
+      unawaited(_run(creds));
       await openIosWifiSettings();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -138,20 +142,11 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
     await _run(creds);
   }
 
-  void _emitLocal(String message) {
-    if (mounted) setState(() => _step = LinkStep(LinkPhase.waitingDash, message));
-  }
-
   Future<void> _run(ZontesDashWifiCredentials creds) async {
-    setState(() {
-      _busy = true;
-      _ssid = creds.ssid;
-    });
-    try {
-      await zontesLink.connect(creds);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    setState(() => _ssid = creds.ssid);
+    if (zontesLink.linked) return;
+    await zontesLink.connect(creds);
+    if (mounted) setState(() {});
   }
 
   @override
@@ -159,6 +154,8 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
     final lang = ZcLang.of(context);
     final remote = RemoteScope.of(context);
     final photo = remote.photoPath;
+    final linked = zontesLink.linked;
+    final busy = !linked && zontesLink.connecting;
     return Scaffold(
       appBar: AppBar(title: Text(lang.t('rideTitle'))),
       body: SingleChildScrollView(
@@ -183,21 +180,28 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
             const SizedBox(height: 8),
             Text(lang.t('rideStay'), style: const TextStyle(color: ZcColors.sub, height: 1.35)),
             const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: _busy ? null : (_ssid == null ? _scanAndConnect : _connectSaved),
-              icon: Icon(_ssid == null ? Icons.qr_code_2 : Icons.wifi_tethering),
-              label: Text(
-                _busy
-                    ? lang.t('scanning')
-                    : _ssid == null
-                        ? lang.t('scanFirstBtn')
-                        : lang.t('connect'),
+            if (linked)
+              FilledButton.icon(
+                onPressed: _disconnect,
+                icon: const Icon(Icons.link_off),
+                label: Text(lang.t('rideDisconnect')),
+              )
+            else
+              FilledButton.icon(
+                onPressed: busy ? null : (_ssid == null ? _scanAndConnect : _connectSaved),
+                icon: Icon(_ssid == null ? Icons.qr_code_2 : Icons.wifi_tethering),
+                label: Text(
+                  busy
+                      ? lang.t('scanning')
+                      : _ssid == null
+                          ? lang.t('scanFirstBtn')
+                          : lang.t('connect'),
+                ),
               ),
-            ),
             if (_ssid != null) ...[
               const SizedBox(height: 8),
               TextButton(
-                onPressed: _busy ? null : _scanAndConnect,
+                onPressed: busy ? null : _scanAndConnect,
                 child: Text(lang.t('rescan')),
               ),
             ],
@@ -224,7 +228,7 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: _busy ? null : _pickDashPhoto,
+              onPressed: _pickDashPhoto,
               icon: const Icon(Icons.photo_outlined),
               label: Text(lang.t('ridePhoto')),
             ),
@@ -234,10 +238,6 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
                 borderRadius: BorderRadius.circular(12),
                 child: SizedBox(height: 96, width: double.infinity, child: Image.file(File(photo), fit: BoxFit.cover)),
               ),
-            ],
-            if (zontesLink.alive) ...[
-              const SizedBox(height: 8),
-              TextButton(onPressed: _busy ? null : _disconnect, child: Text(lang.t('rideDisconnect'))),
             ],
           ],
         ),

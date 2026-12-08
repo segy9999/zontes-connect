@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
-import 'package:zontes_connect/core/protocol/ble_bike_client.dart';
 import 'package:zontes_connect/core/platform/dash_lan.dart';
 import 'package:zontes_connect/core/protocol/dash_dvr.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
@@ -43,12 +42,6 @@ class _DvrScreenState extends State<DvrScreen> {
     setState(() => _where = hosts.take(3).join(' · '));
   }
 
-  Future<void> _wake() async {
-    try {
-      await zontesBike.connect();
-    } catch (_) {}
-  }
-
   Future<void> _loadPhotos() async {
     setState(() {
       _busy = true;
@@ -59,7 +52,6 @@ class _DvrScreenState extends State<DvrScreen> {
       _clips = const [];
       _time = null;
     });
-    await _wake();
     try {
       final clips = await _dvr.pictures();
       final days = clips.map((clip) => clipDay(clip.name)).whereType<String>().toSet().toList();
@@ -93,7 +85,6 @@ class _DvrScreenState extends State<DvrScreen> {
       _date = null;
       _time = null;
     });
-    await _wake();
     try {
       final dates = await _dvr.dates(camera);
       if (!mounted) return;
@@ -240,7 +231,7 @@ class _DvrScreenState extends State<DvrScreen> {
           FilledButton.icon(
             onPressed: _busy ? null : () => _photosMode ? _loadPhotos() : _datesFor(_camera),
             icon: const Icon(Icons.video_library_outlined),
-            label: Text(_busy ? lang.t('dvrWake') : lang.t('dvrLoad')),
+            label: Text(lang.t('dvrLoad')),
           ),
           if (_error != null) ...[
             const SizedBox(height: 12),

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:wifi_iot/wifi_iot.dart';
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
+import 'package:zontes_connect/core/storage/credentials_store.dart';
 import 'package:zontes_connect/core/platform/carbit_capture.dart';
 import 'package:zontes_connect/core/platform/dash_lan.dart';
 import 'package:zontes_connect/core/platform/dash_meter.dart';
@@ -23,6 +24,21 @@ import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
 /// 5. لما الشاشة تبعت فحص الرقم على 10922، الرد هو نفس رد NConnect.
 /// جلسة واحدة للتطبيق. الخروج من صفحة الاتصال ما يقفلهاش.
 final zontesLink = ZontesLinkSession();
+
+var _autoStarting = false;
+
+/// يبدأ اتصال الشاشة المحفوظ من غير ما يستنى ضغطة. لو الجلسة متوصلة أو بتتصل، ما يعيدش.
+Future<void> startSavedDashLink() async {
+  if (_autoStarting || zontesLink.connecting || zontesLink.linked) return;
+  _autoStarting = true;
+  try {
+    final creds = CredentialsStore.cachedWifi ?? await CredentialsStore().loadWifi();
+    if (creds == null || zontesLink.connecting || zontesLink.linked) return;
+    await zontesLink.connect(creds);
+  } finally {
+    _autoStarting = false;
+  }
+}
 
 class ZontesLinkSession {
   ZontesLinkSession();
@@ -45,30 +61,42 @@ class ZontesLinkSession {
   /// السوكيتات والمشفّر لسه شغالين.
   bool get alive => !_closed && _servers.isNotEmpty;
 
+  bool get connecting => _connecting;
+
+  /// الشاشة ردت أو فتحت قناة. في الحالة دي ما نعيدش الاتصال وما نفضلش على «جاري الاتصال».
+  bool get linked => !_closed && _servers.isNotEmpty && (_dashCalled || lastStep?.phase == LinkPhase.linked);
+
   Future<void> connect(ZontesDashWifiCredentials creds) async {
-    if (_connecting) return;
+    if (_connecting || linked) return;
     _connecting = true;
     _closed = false;
     try {
       await _connect(creds);
     } finally {
       _connecting = false;
+      final step = lastStep;
+      if (step != null && !_steps.isClosed) _steps.add(step);
     }
   }
 
   Future<void> _connect(ZontesDashWifiCredentials creds) async {
+    if (linked) {
+      _emit(LinkPhase.linked, 'الاتصال لسه شغّال');
+      return;
+    }
+    _emit(LinkPhase.checkSsid, 'شبكة الشاشة ${creds.ssid}');
     final allowed = await requestDevicePermissions();
     if (!allowed || _closed) {
       if (!_closed) _emit(LinkPhase.failed, 'محتاج صلاحية البلوتوث والمكان والواي فاي');
       return;
     }
-    _emit(LinkPhase.checkSsid, 'شبكة الشاشة ${creds.ssid}');
+    if (_closed || linked) return;
     await _join(creds);
-    if (_closed) return;
+    if (_closed || linked) return;
 
     final phoneIp = await _phoneIp();
     if (_servers.isEmpty) {
-      _emit(LinkPhase.scouting, 'فتح منافذ الشاشة زي NConnect');
+      _emit(LinkPhase.scouting, 'فتح منافذ الشاشة');
       final bound = await _listen(phoneIp);
       if (_closed) return;
       if (!bound) {
@@ -84,24 +112,26 @@ class ZontesLinkSession {
     for (var attempt = 0; attempt < 12 && !_closed && !_dashCalled; attempt++) {
       if (_closed || _dashCalled) return;
       final lan = await readDashLan(bind: Platform.isAndroid);
-      final where = lan.fromRoute ? 'بوابة الواي فاي ${lan.host}' : 'مفيش بوابة واي فاي، احتياط NConnect ${lan.host}';
+      final where = lan.fromRoute ? 'بوابة الواي فاي ${lan.host}' : 'مفيش بوابة واي فاي، ${lan.host}';
       final line = '$where، منفذ ${NConnectZontesConstants.carbitMirrorPort}';
       if (line != shown) {
         shown = line;
         _emit(LinkPhase.waitingAck, line);
       }
       final answered = await _hello(lan.host);
-      if (answered) {
-        _emit(LinkPhase.linked, 'الشاشة ردت على النداء. مستني تكمل الاتصال على 10922');
+      if (_closed) return;
+      if (answered || _dashCalled) {
+        _emit(LinkPhase.linked, _dashCalled ? 'الاتصال شغّال' : 'الشاشة ردت على النداء. مستني تكمل الاتصال على 10922');
+        return;
       }
-      for (var tick = 0; tick < 30 && !_closed && !_dashCalled; tick++) {
+      for (var tick = 0; tick < 10 && !_closed && !_dashCalled; tick++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
     }
     if (!_closed && !_dashCalled) {
       _emit(
         LinkPhase.waitingDash,
-        'المنافذ مفتوحة والنداء اتبعت. الشاشة لسه ما ردتش. استنى دقيقة بعد فتح السكوتر وسيّب الـ 5G شغّال، وبعدين اضغط اتصل تاني.',
+        'المنافذ مفتوحة والنداء اتبعت. الشاشة لسه ما ردتش. استنى دقيقة بعد فتح السكوتر وسيّب الـ 5G شغّال.',
       );
     }
   }
@@ -201,7 +231,7 @@ class ZontesLinkSession {
       final reply = await reader.next().timeout(const Duration(seconds: 3));
       final status = reply == null ? null : carbitJsonField(reply.text, 'status');
       if (status == 'false') {
-        _emit(LinkPhase.failed, 'الشاشة رفضت الاتصال. اقفل تطبيق Zontes Smart وجرب تاني.');
+        _emit(LinkPhase.failed, 'الشاشة رفضت الاتصال. جرب تاني.');
         return false;
       }
       return reply != null;

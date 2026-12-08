@@ -12,7 +12,7 @@ class Unlock368Screen extends StatelessWidget {
         child: ListView(
           children: [
             Text(
-              'الخطوات (من توثيق NConnect):',
+              'الخطوات:',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             SizedBox(height: 12),

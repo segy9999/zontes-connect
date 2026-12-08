@@ -11,6 +11,7 @@ import 'package:zontes_connect/core/platform/dash_meter.dart';
 import 'package:zontes_connect/core/platform/ride_place.dart';
 import 'package:zontes_connect/core/protocol/bike_control_client.dart';
 import 'package:zontes_connect/core/protocol/ble_bike_client.dart';
+import 'package:zontes_connect/core/protocol/zontes_link_session.dart';
 
 enum LinkState { disconnected, connecting, connected, error }
 
@@ -79,6 +80,7 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       unawaited(_readPhoneBattery());
       unawaited(_autoConnect());
+      unawaited(startSavedDashLink());
     }
   }
 
@@ -169,6 +171,7 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
 
   void _onBikeLink() {
     if (_bike.isConnected) {
+      unawaited(startSavedDashLink());
       if (link != LinkState.connected) {
         link = LinkState.connected;
         notifyListeners();
@@ -207,6 +210,7 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
       await _bike.connect();
       link = LinkState.connected;
       unawaited(captureSighting());
+      unawaited(startSavedDashLink());
     } on BikeCommandException catch (error) {
       if (_quiet) {
         lastError = null;

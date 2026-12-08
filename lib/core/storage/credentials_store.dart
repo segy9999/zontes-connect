@@ -13,19 +13,31 @@ class CredentialsStore {
   static const _bikeKey = 'zontes_bike_qr';
   static const _pinKey = 'zontes_bt_pin';
 
+  /// آخر شبكة اتقرأت. الشاشة تعرضها من غير ما تستنى قراءة الخزنة.
+  static ZontesDashWifiCredentials? cachedWifi;
+
   Future<void> saveWifi(ZontesDashWifiCredentials creds) async {
+    cachedWifi = creds;
     await _storage.write(key: _wifiKey, value: jsonEncode(creds.toJson()));
   }
 
   Future<ZontesDashWifiCredentials?> loadWifi() async {
     final raw = await _storage.read(key: _wifiKey);
-    if (raw == null) return null;
-    return ZontesDashWifiCredentials.fromJson(
+    if (raw == null) {
+      cachedWifi = null;
+      return null;
+    }
+    final creds = ZontesDashWifiCredentials.fromJson(
       jsonDecode(raw) as Map<String, dynamic>,
     );
+    cachedWifi = creds;
+    return creds;
   }
 
-  Future<void> clearWifi() => _storage.delete(key: _wifiKey);
+  Future<void> clearWifi() async {
+    cachedWifi = null;
+    await _storage.delete(key: _wifiKey);
+  }
 
   Future<void> saveBikeQr(String raw) => _storage.write(key: _bikeKey, value: raw);
 
