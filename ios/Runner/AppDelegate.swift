@@ -58,27 +58,31 @@ enum DashRoute {
     return "\(parts[0]).\(parts[1]).\(parts[2]).1"
   }
 
+  private static let routeHeader = 92
+  private static let rtaDestination: Int32 = 0x1
+  private static let rtaGateway: Int32 = 0x2
+
   private static func en0Gateways() -> [String] {
-    var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, AF_INET, NET_RT_FLAGS, RTF_GATEWAY]
+    var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, AF_INET, NET_RT_FLAGS, rtaGateway]
     var length = 0
     if sysctl(&mib, 6, nil, &length, nil, 0) != 0 || length <= 0 {
       return []
     }
-    let buffer = UnsafeMutableRawPointer.allocate(byteCount: length, alignment: MemoryLayout<rt_msghdr>.alignment)
+    let buffer = UnsafeMutableRawPointer.allocate(byteCount: length, alignment: 8)
     defer { buffer.deallocate() }
     if sysctl(&mib, 6, buffer, &length, nil, 0) != 0 {
       return []
     }
     var found: [String] = []
     var offset = 0
-    while offset + MemoryLayout<rt_msghdr>.size <= length {
-      let header = buffer.advanced(by: offset).assumingMemoryBound(to: rt_msghdr.self).pointee
-      let size = Int(header.rtm_msglen)
+    while offset + routeHeader <= length {
+      let size = Int(buffer.load(fromByteOffset: offset, as: UInt16.self))
       if size <= 0 || offset + size > length { break }
+      let index = buffer.load(fromByteOffset: offset + 4, as: UInt16.self)
+      let addrs = buffer.load(fromByteOffset: offset + 12, as: Int32.self)
       var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
-      if if_indextoname(UInt32(header.rtm_index), &name) != nil {
-        let iface = String(cString: name)
-        if iface == "en0", let ip = gatewayAddress(buffer, offset, header, length), ip != "0.0.0.0" {
+      if if_indextoname(UInt32(index), &name) != nil, String(cString: name) == "en0" {
+        if let ip = gatewayAddress(buffer, offset + routeHeader, addrs, offset + size), ip != "0.0.0.0" {
           found.append(ip)
         }
       }
@@ -89,17 +93,16 @@ enum DashRoute {
 
   private static func gatewayAddress(
     _ buffer: UnsafeMutableRawPointer,
-    _ offset: Int,
-    _ header: rt_msghdr,
-    _ length: Int
+    _ start: Int,
+    _ addrs: Int32,
+    _ end: Int
   ) -> String? {
-    var cursor = offset + MemoryLayout<rt_msghdr>.size
-    let addrs = Int32(header.rtm_addrs)
-    if addrs & RTA_DST != 0 {
-      cursor += socketLength(buffer, cursor, length)
+    var cursor = start
+    if addrs & rtaDestination != 0 {
+      cursor += socketLength(buffer, cursor, end)
     }
-    guard addrs & RTA_GATEWAY != 0 else { return nil }
-    return ipv4(buffer, cursor, length)
+    guard addrs & rtaGateway != 0 else { return nil }
+    return ipv4(buffer, cursor, end)
   }
 
   private static func socketLength(_ buffer: UnsafeMutableRawPointer, _ cursor: Int, _ length: Int) -> Int {
