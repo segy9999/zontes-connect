@@ -104,6 +104,10 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
     await _run(creds);
   }
 
+  void _emitLocal(String message) {
+    if (mounted) setState(() => _step = LinkStep(LinkPhase.waitingDash, message));
+  }
+
   Future<void> _run(ZontesDashWifiCredentials creds) async {
     setState(() {
       _busy = true;
@@ -113,6 +117,9 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
       if (mounted) setState(() => _step = step);
     });
     try {
+      if (Platform.isIOS) {
+        _emitLocal('لو ظهر طلب تسجيل الشاشة، اضغط اسمح عشان الصورة تطلع على العداد.');
+      }
       await _link.connect(creds);
     } finally {
       await sub.cancel();

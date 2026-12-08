@@ -5,10 +5,12 @@ import 'dart:typed_data';
 
 import 'package:wifi_iot/wifi_iot.dart';
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
+import 'package:zontes_connect/core/platform/carbit_capture.dart';
 import 'package:zontes_connect/core/platform/dash_lan.dart';
 import 'package:zontes_connect/core/platform/device_permissions.dart';
 import 'package:zontes_connect/core/protocol/carbit_frame.dart';
 import 'package:zontes_connect/core/protocol/carbit_phone.dart';
+import 'package:zontes_connect/core/protocol/carbit_video.dart';
 import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
 
 /// ترتيب NConnect 0.14.10 في `C0429Go.start` و `C0303Eo`:
@@ -27,6 +29,9 @@ class ZontesLinkSession {
   final _phone = CarbitPhone();
   var _closed = false;
   var _dashCalled = false;
+  var _syncClock = false;
+  var _channel = '';
+  var _videoIndexed = false;
 
   Stream<LinkStep> get steps => _steps.stream;
 
@@ -37,6 +42,12 @@ class ZontesLinkSession {
       return;
     }
     _emit(LinkPhase.checkSsid, 'شبكة الشاشة ${creds.ssid}');
+    if (Platform.isIOS) {
+      final ok = await prepareCarbitCapture();
+      if (!ok) {
+        _emit(LinkPhase.waitingDash, 'اسمح بتسجيل الشاشة من الآيفون عشان الصورة تطلع على العداد زي NConnect.');
+      }
+    }
     await _join(creds);
     if (_closed) return;
 
@@ -48,11 +59,16 @@ class ZontesLinkSession {
       return;
     }
 
-    final lan = await readDashLan(bind: Platform.isAndroid);
-    final where = lan.fromRoute ? 'بوابة الواي فاي ${lan.host}' : 'مفيش بوابة واي فاي، احتياط NConnect ${lan.host}';
-    _emit(LinkPhase.waitingAck, '$where، منفذ ${NConnectZontesConstants.carbitMirrorPort}');
+    String? shown;
     for (var attempt = 0; attempt < 12 && !_closed && !_dashCalled; attempt++) {
       if (_closed || _dashCalled) return;
+      final lan = await readDashLan(bind: Platform.isAndroid);
+      final where = lan.fromRoute ? 'بوابة الواي فاي ${lan.host}' : 'مفيش بوابة واي فاي، احتياط NConnect ${lan.host}';
+      final line = '$where، منفذ ${NConnectZontesConstants.carbitMirrorPort}';
+      if (line != shown) {
+        shown = line;
+        _emit(LinkPhase.waitingAck, line);
+      }
       final answered = await _hello(lan.host);
       if (answered) {
         _emit(LinkPhase.linked, 'الشاشة ردت على النداء. مستني تكمل الاتصال على 10922');
@@ -84,6 +100,7 @@ class ZontesLinkSession {
     }
     _servers.clear();
     await releaseDashLan();
+    if (Platform.isIOS) await stopCarbitCapture();
     _emit(LinkPhase.idle, 'اتقفل');
   }
 
@@ -124,6 +141,7 @@ class ZontesLinkSession {
       _servers.add(server);
       if (port == carbitControlPort) control = true;
       server.listen((socket) {
+        _prepare(socket);
         _open.add(socket);
         _dashCalled = true;
         final peer = _peer(socket.remoteAddress.address);
@@ -131,6 +149,8 @@ class ZontesLinkSession {
         _emit(LinkPhase.linked, peer == null ? 'الشاشة اتصلت بالموبايل على المنفذ $port' : 'الشاشة $peer اتصلت على المنفذ $port');
         if (port == carbitControlPort) {
           unawaited(_serveControl(socket));
+        } else {
+          unawaited(_serveVideo(socket, dataPort: port == carbitVideoDataPort));
         }
       });
     }
@@ -141,6 +161,7 @@ class ZontesLinkSession {
     Socket? socket;
     try {
       socket = await Socket.connect(host, NConnectZontesConstants.carbitMirrorPort, timeout: const Duration(milliseconds: 2500));
+      _prepare(socket);
       _open.add(socket);
       socket.add(carbitFrame(carbitHelloCmd, utf8.encode(carbitHelloJson())));
       await socket.flush();
@@ -149,6 +170,7 @@ class ZontesLinkSession {
       final status = reply == null ? null : carbitJsonField(reply.text, 'status');
       if (status == 'false') {
         _emit(LinkPhase.failed, 'الشاشة رفضت الاتصال. اقفل تطبيق Zontes Smart وجرب تاني.');
+        return false;
       }
       return reply != null;
     } catch (_) {
@@ -176,9 +198,15 @@ class ZontesLinkSession {
         } else if (frame.cmd == 65552) {
           final huid = carbitJsonField(frame.text, 'HUID') ?? '';
           final name = carbitJsonField(frame.text, 'HUName') ?? '';
+          _syncClock = carbitJsonField(frame.text, 'supportSyncCorrectTime') == 'true';
+          _channel = carbitJsonField(frame.text, 'channel') ?? '';
           socket.add(carbitFrame(frame.cmd + 1, utf8.encode(_phone.intro(huid))));
           await socket.flush();
           _emit(LinkPhase.linked, name.isEmpty ? 'الشاشة عرّفت نفسها' : 'اتصلت شاشة $name');
+        } else if (frame.cmd == carbitTimeCmd) {
+          socket.add(carbitFrame(frame.cmd + 1, utf8.encode(carbitTimeReply(sync: _syncClock, channel: _channel))));
+          await socket.flush();
+          _emit(LinkPhase.linked, 'الساعة اتبعتت للشاشة');
         } else if (frame.cmd == carbitSnCmd) {
           _ack(socket, frame.cmd);
           final id = carbitJsonField(frame.text, 'sn') ?? '';
@@ -187,7 +215,7 @@ class ZontesLinkSession {
           await socket.flush();
           _emit(LinkPhase.linked, 'الشاشة قبلت الرقم. الاتصال شغّال.');
         } else if (frame.cmd == carbitNetCmd) {
-          socket.add(carbitFrame(frame.cmd + 1, utf8.encode('{"status":0}')));
+          _ack(socket, frame.cmd);
           await socket.flush();
         } else if ((frame.cmd & 1) == 0) {
           _ack(socket, frame.cmd);
@@ -197,8 +225,64 @@ class ZontesLinkSession {
     } catch (_) {}
   }
 
+  Future<void> _serveVideo(Socket socket, {required bool dataPort}) async {
+    final reader = _VideoReader(socket);
+    try {
+      while (!_closed) {
+        final command = await reader.next(timeout: dataPort ? const Duration(seconds: 20) : null);
+        if (command == null) return;
+        final answer = carbitVideoAnswer(command);
+        if (answer.kind == CarbitVideoKind.frame) {
+          if (Platform.isIOS) {
+            final frame = await pollCarbitFrame(timeoutMs: 250);
+            if (frame != null && frame.isNotEmpty) {
+              _writeVideoFrame(socket, frame);
+              await socket.flush();
+              _emit(LinkPhase.linked, 'إطار H.264 اتبعت للشاشة');
+            }
+          } else {
+            _emit(LinkPhase.linked, 'الشاشة طلبت إطار صورة؛ الترميز متاح على الآيفون فقط.');
+          }
+          continue;
+        }
+        if (answer.kind == CarbitVideoKind.ignore || answer.bytes == null) continue;
+        socket.add(answer.bytes!);
+        await socket.flush();
+        if (command.cmd == 16) {
+          _videoIndexed = command.body.length > 29 && command.body[29] == 1;
+          if (Platform.isIOS && answer.width > 0 && answer.height > 0) {
+            await startCarbitCapture(answer.width, answer.height);
+          }
+          _emit(LinkPhase.linked, 'الشاشة طلبت صورة ${answer.width}×${answer.height}');
+        } else if (command.cmd == 112) {
+          _emit(LinkPhase.linked, 'الشاشة طلبت بدء الصورة');
+        }
+      }
+    } catch (_) {}
+  }
+
   void _ack(Socket socket, int cmd) {
     socket.add(carbitFrame(cmd + 1, const []));
+  }
+
+  void _writeVideoFrame(Socket socket, Uint8List frame) {
+    if (_videoIndexed) {
+      final head = ByteData(8);
+      head.setUint32(0, frame.length + 4, Endian.little);
+      head.setUint32(4, 0, Endian.little);
+      socket.add(head.buffer.asUint8List());
+    } else {
+      final head = ByteData(4);
+      head.setUint32(0, frame.length, Endian.little);
+      socket.add(head.buffer.asUint8List());
+    }
+    socket.add(frame);
+  }
+
+  void _prepare(Socket socket) {
+    try {
+      socket.setOption(SocketOption.tcpNoDelay, true);
+    } catch (_) {}
   }
 
   String? _peer(String host) {
@@ -260,6 +344,65 @@ class _FrameReader {
       final wait = _wait ??= Completer<void>();
       try {
         await wait.future.timeout(const Duration(seconds: 20));
+      } catch (_) {
+        if (identical(_wait, wait)) _wait = null;
+        break;
+      }
+    }
+    if (_buf.length < count) return null;
+    final out = Uint8List.fromList(_buf.sublist(0, count));
+    _buf.removeRange(0, count);
+    return out;
+  }
+
+  void _wake() {
+    final wait = _wait;
+    _wait = null;
+    if (wait != null && !wait.isCompleted) wait.complete();
+  }
+}
+
+class _VideoReader {
+  _VideoReader(Socket socket) {
+    socket.listen(
+      (chunk) {
+        _buf.addAll(chunk);
+        _wake();
+      },
+      onError: (Object _) {
+        _done = true;
+        _wake();
+      },
+      onDone: () {
+        _done = true;
+        _wake();
+      },
+      cancelOnError: true,
+    );
+  }
+
+  final _buf = <int>[];
+  var _done = false;
+  Completer<void>? _wait;
+
+  Future<CarbitVideoCommand?> next({Duration? timeout}) async {
+    final header = await _take(8, timeout);
+    if (header == null) return null;
+    final length = ByteData.sublistView(header).getUint16(2, Endian.little);
+    final body = await _take(length, timeout);
+    if (body == null) return null;
+    return carbitVideoParse(header, body);
+  }
+
+  Future<Uint8List?> _take(int count, Duration? timeout) async {
+    while (_buf.length < count && !_done) {
+      final wait = _wait ??= Completer<void>();
+      try {
+        if (timeout == null) {
+          await wait.future;
+        } else {
+          await wait.future.timeout(timeout);
+        }
       } catch (_) {
         if (identical(_wait, wait)) _wait = null;
         break;

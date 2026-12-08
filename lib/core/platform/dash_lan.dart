@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
 
@@ -35,9 +37,27 @@ Future<DashLan> readDashLan({bool bind = false}) async {
     final host = await _channel.invokeMethod<String>(bind ? 'bind' : 'gateway');
     if (host != null && isDashPrefix(host)) return DashLan(host, fromRoute: true);
   } catch (_) {}
+  final local = await _interfaceGateway();
+  if (local != null) return DashLan(local, fromRoute: true);
   final peer = dashPeerHost;
   if (peer != null) return DashLan(peer, fromRoute: true);
   return const DashLan(NConnectZontesConstants.dvrHost, fromRoute: false);
+}
+
+/// نفس فرع `C5006j91.m9468q` لما المسار من غير بوابة: آخر خانة من عنوان الواجهة تبقى 1.
+Future<String?> _interfaceGateway() async {
+  try {
+    final interfaces = await NetworkInterface.list(type: InternetAddressType.IPv4, includeLinkLocal: false);
+    for (final interface in interfaces) {
+      for (final address in interface.addresses) {
+        if (!isDashPrefix(address.address)) continue;
+        final parts = address.address.split('.');
+        if (parts.length != 4) continue;
+        return '${parts[0]}.${parts[1]}.${parts[2]}.1';
+      }
+    }
+  } catch (_) {}
+  return null;
 }
 
 Future<void> releaseDashLan() async {
