@@ -27,6 +27,7 @@ class _DvrPlayerPageState extends State<DvrPlayerPage> {
   VideoPlayerController? _video;
   File? _image;
   String? _error;
+  String? _detail;
   var _busy = true;
 
   @override
@@ -38,12 +39,14 @@ class _DvrPlayerPageState extends State<DvrPlayerPage> {
   Future<void> _open() async {
     try {
       final dir = await getTemporaryDirectory();
-      final safe = widget.clip.name.replaceAll(RegExp(r'[^0-9A-Za-z_.-]'), '_');
-      final dest = File('${dir.path}/play_$safe');
-      final ok = await downloadDashFile(widget.clip.playUrl, dest.path);
-      if (!ok) throw DashDvrException('dvrOffline');
+      final image = dashClipIsImage(widget.clip);
+      final name = dvrLocalName(widget.clip.name, widget.clip.playUrl, image: image);
+      final dest = File('${dir.path}/$name');
+      final fetched = await fetchDashFile(widget.clip.playUrl, dest.path);
+      if (!fetched.ok) throw DashDvrException('dvrOffline', detail: fetched.error);
+      final length = await dest.length();
       if (!mounted) return;
-      if (dashClipIsImage(widget.clip)) {
+      if (image) {
         setState(() {
           _image = dest;
           _busy = false;
@@ -51,7 +54,12 @@ class _DvrPlayerPageState extends State<DvrPlayerPage> {
         return;
       }
       final controller = VideoPlayerController.file(dest);
-      await controller.initialize();
+      try {
+        await controller.initialize();
+      } catch (error) {
+        await controller.dispose();
+        throw DashDvrException('dvrOffline', detail: '$error ($length bytes)');
+      }
       await controller.setLooping(true);
       await controller.play();
       if (!mounted) {
@@ -62,11 +70,12 @@ class _DvrPlayerPageState extends State<DvrPlayerPage> {
         _video = controller;
         _busy = false;
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() {
         _busy = false;
         _error = 'dvrOffline';
+        _detail = error is DashDvrException ? error.detail : '$error';
       });
     }
   }
@@ -95,7 +104,19 @@ class _DvrPlayerPageState extends State<DvrPlayerPage> {
                 ],
               )
             : _error != null
-                ? Text(lang.t(_error!), style: const TextStyle(color: ZcColors.gold))
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(lang.t(_error!), textAlign: TextAlign.center, style: const TextStyle(color: ZcColors.gold, height: 1.4)),
+                        if (_detail != null && _detail!.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Text(_detail!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.35)),
+                        ],
+                      ],
+                    ),
+                  )
                 : _image != null
                     ? InteractiveViewer(child: Image.file(_image!, fit: BoxFit.contain))
                     : video != null && video.value.isInitialized

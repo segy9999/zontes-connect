@@ -236,6 +236,7 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_dashKey, value.name);
+    await publishDashStyle(value.name, revealGauge: true);
   }
 
   Future<void> setPhoto(String? path) async {
@@ -271,7 +272,7 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
       await prefs.setString(_photoKey, stored);
       await prefs.setString(_dashKey, DashStyle.photo.name);
     }
-    await setDashPhotoFile(stored);
+    await setDashPhotoFile(stored, revealGauge: stored != null);
   }
 
   Future<void> setScale(double value) async {

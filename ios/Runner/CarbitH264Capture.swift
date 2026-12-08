@@ -32,6 +32,9 @@ final class CarbitH264Capture: NSObject {
   private let queueLimit = 3
   private var speedKmh = 0
   private var storedPath: String?
+  private var themeName = "vice"
+  private var accentRGB = (CGFloat(1.0), CGFloat(0.31), CGFloat(0.64))
+  private var fillRGB = (CGFloat(0.10), CGFloat(0.04), CGFloat(0.08))
   private var background: CGImage?
   private var mapOnly = false
   private var mapCenter: CLLocationCoordinate2D?
@@ -86,20 +89,38 @@ final class CarbitH264Capture: NSObject {
     lock.unlock()
   }
 
-  /// سرعة GPS، صورة خلف العداد فقط، وخرائط أبل. الخريطة مش رسمة طريق.
-  func setMeter(speedKmh: Int, backgroundPath: String?, latitude: Double, longitude: Double, hasCoord: Bool, mapOnly: Bool) {
-    let clamped = min(220, max(0, speedKmh))
+  /// سرعة GPS، ثيم أو صورة العداد، وخرائط أبل. الخريطة مش رسمة طريق. تحت 5 كم/س تفضل 0.
+  func setMeter(
+    speedKmh: Int,
+    backgroundPath: String?,
+    latitude: Double,
+    longitude: Double,
+    hasCoord: Bool,
+    mapOnly: Bool,
+    theme: String = "vice",
+    accent: Int = 0xFF4FA3,
+    fill: Int = 0x1A0A14
+  ) {
+    let clamped = speedKmh < 5 ? 0 : min(220, max(0, speedKmh))
     lock.lock()
     self.speedKmh = clamped
     let layoutChanged = mapOnly != self.mapOnly
     self.mapOnly = mapOnly
+    let nextAccent = rgb(accent)
+    let nextFill = rgb(fill)
+    let themeChanged = theme != themeName
+      || accentRGB.0 != nextAccent.0 || accentRGB.1 != nextAccent.1 || accentRGB.2 != nextAccent.2
+      || fillRGB.0 != nextFill.0 || fillRGB.1 != nextFill.1 || fillRGB.2 != nextFill.2
+    themeName = theme.isEmpty ? "vice" : theme
+    accentRGB = nextAccent
+    fillRGB = nextFill
     if hasCoord, (-90...90).contains(latitude), (-180...180).contains(longitude) {
       mapCenter = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     }
     let pathChanged = backgroundPath != storedPath
     if pathChanged { storedPath = backgroundPath }
     lock.unlock()
-    if layoutChanged || pathChanged {
+    if layoutChanged || pathChanged || themeChanged {
       let path = backgroundPath
       drawQueue.async { [weak self] in
         guard let self else { return }
@@ -108,11 +129,20 @@ final class CarbitH264Capture: NSObject {
           self.snapshotter = nil
           self.mapImage = nil
           self.mapImageSize = .zero
-          self.requestSync()
         }
         if pathChanged { self.applyBackground(path) }
+        self.requestSync()
       }
     }
+  }
+
+  private func rgb(_ value: Int) -> (CGFloat, CGFloat, CGFloat) {
+    let raw = value & 0xFFFFFF
+    return (
+      CGFloat((raw >> 16) & 0xFF) / 255,
+      CGFloat((raw >> 8) & 0xFF) / 255,
+      CGFloat(raw & 0xFF) / 255
+    )
   }
 
   /// يرجع الإطار التالي فورًا. الطابور الفاضي يعيد آخر إطار مفتاح من غير انتظار مشغول.
@@ -258,20 +288,25 @@ final class CarbitH264Capture: NSObject {
 
     let canvas = CGSize(width: CGFloat(width), height: CGFloat(height))
     let layout = readLayout()
-    context.setFillColor(CGColor(red: 0.027, green: 0.031, blue: 0.047, alpha: 1))
+    context.setFillColor(CGColor(red: layout.fill.0, green: layout.fill.1, blue: layout.fill.2, alpha: 1))
     context.fill(CGRect(origin: .zero, size: canvas))
     refreshMapIfNeeded(canvas: canvas, mapOnly: layout.mapOnly)
     let mapRect = mapPanel(canvas: canvas, mapOnly: layout.mapOnly)
     if !layout.mapOnly {
       let gauge = CGRect(x: 0, y: 0, width: canvas.width * 0.46, height: canvas.height)
-      drawPhoto(in: context, clip: gauge)
-      drawSpeedometer(in: context, gauge: gauge, speed: layout.speed)
-      drawClock(in: context, box: CGRect(x: gauge.minX + 10, y: 12, width: gauge.width - 20, height: gauge.height * 0.16))
+      if background != nil {
+        drawPhoto(in: context, clip: gauge)
+        shadeGaugeBottom(in: context, gauge: gauge)
+      } else {
+        drawThemeFill(in: context, gauge: gauge, theme: layout.theme, fill: layout.fill, accent: layout.accent)
+      }
+      drawLiveSpeed(in: context, gauge: gauge, speed: layout.speed, accent: layout.accent)
+      drawClock(in: context, box: CGRect(x: gauge.minX + 10, y: gauge.maxY - gauge.height * 0.18, width: gauge.width - 20, height: gauge.height * 0.14))
     }
     drawAppleMap(in: context, rect: mapRect)
     drawPuck(in: context, at: CGPoint(x: mapRect.midX, y: mapRect.midY), course: layout.course)
     if layout.mapOnly {
-      drawSpeedChip(in: context, canvas: canvas, speed: layout.speed)
+      drawSpeedChip(in: context, canvas: canvas, speed: layout.speed, accent: layout.accent)
     }
   }
 
@@ -290,10 +325,17 @@ final class CarbitH264Capture: NSObject {
     }
   }
 
-  private func readLayout() -> (mapOnly: Bool, speed: Int, course: CLLocationDirection) {
+  private func readLayout() -> (
+    mapOnly: Bool,
+    speed: Int,
+    course: CLLocationDirection,
+    theme: String,
+    accent: (CGFloat, CGFloat, CGFloat),
+    fill: (CGFloat, CGFloat, CGFloat)
+  ) {
     lock.lock()
     defer { lock.unlock() }
-    return (mapOnly, speedKmh, course)
+    return (mapOnly, speedKmh, course, themeName, accentRGB, fillRGB)
   }
 
   private func mapPanel(canvas: CGSize, mapOnly: Bool) -> CGRect {
@@ -376,15 +418,87 @@ final class CarbitH264Capture: NSObject {
     context.drawPath(using: .fillStroke)
   }
 
-  private func drawSpeedChip(in context: CGContext, canvas: CGSize, speed: Int) {
+  private func drawSpeedChip(in context: CGContext, canvas: CGSize, speed: Int, accent: (CGFloat, CGFloat, CGFloat)) {
     let box = CGRect(x: 16, y: 14, width: min(210, canvas.width * 0.34), height: canvas.height * 0.24)
     context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.55))
     context.addPath(CGPath(roundedRect: box, cornerWidth: 12, cornerHeight: 12, transform: nil))
     context.fillPath()
-    let ink = CGColor(red: 0.95, green: 0.97, blue: 1, alpha: 1)
+    let ink = CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 1)
     draw("\(speed)", at: CGPoint(x: box.minX + 14, y: box.midY + 4), size: canvas.height * 0.11, context: context, color: ink, center: false)
     draw("km/h", at: CGPoint(x: box.maxX - 54, y: box.midY + 6), size: canvas.height * 0.045, context: context, color: ink, center: false)
     draw(clockFormat.string(from: Date()), at: CGPoint(x: box.minX + 14, y: box.minY + 8), size: canvas.height * 0.05, context: context, color: ink, center: false)
+  }
+
+  private func shadeGaugeBottom(in context: CGContext, gauge: CGRect) {
+    let colors = [CGColor(red: 0, green: 0, blue: 0, alpha: 0), CGColor(red: 0, green: 0, blue: 0, alpha: 0.72)] as CFArray
+    guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) else { return }
+    context.saveGState()
+    context.clip(to: gauge)
+    let band = CGRect(x: gauge.minX, y: gauge.minY, width: gauge.width, height: gauge.height * 0.42)
+    context.drawLinearGradient(gradient, start: CGPoint(x: band.midX, y: band.maxY), end: CGPoint(x: band.midX, y: band.minY), options: [])
+    context.restoreGState()
+  }
+
+  private func drawThemeFill(
+    in context: CGContext,
+    gauge: CGRect,
+    theme: String,
+    fill: (CGFloat, CGFloat, CGFloat),
+    accent: (CGFloat, CGFloat, CGFloat)
+  ) {
+    context.setFillColor(CGColor(red: fill.0, green: fill.1, blue: fill.2, alpha: 1))
+    context.fill(gauge)
+    let ink = CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 1)
+    switch theme {
+    case "berlint":
+      context.setFillColor(CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 0.18))
+      context.fill(CGRect(x: gauge.minX, y: gauge.maxY - gauge.height * 0.28, width: gauge.width, height: gauge.height * 0.28))
+    case "carbon":
+      context.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.08))
+      context.setLineWidth(7)
+      var x = gauge.minX - gauge.height
+      while x < gauge.maxX {
+        context.move(to: CGPoint(x: x, y: gauge.minY))
+        context.addLine(to: CGPoint(x: x + gauge.height, y: gauge.maxY))
+        x += 16
+      }
+      context.strokePath()
+    case "horizon":
+      context.setStrokeColor(ink)
+      context.setLineWidth(2)
+      context.move(to: CGPoint(x: gauge.minX, y: gauge.midY))
+      context.addLine(to: CGPoint(x: gauge.maxX, y: gauge.midY))
+      context.strokePath()
+    case "orbit":
+      context.setStrokeColor(ink)
+      context.setLineWidth(1.6)
+      let center = CGPoint(x: gauge.midX, y: gauge.midY)
+      let base = min(gauge.width, gauge.height) * 0.12
+      for ring in 1...3 {
+        context.addArc(center: center, radius: base * CGFloat(ring), startAngle: 0, endAngle: .pi * 2, clockwise: false)
+      }
+      context.strokePath()
+    case "radar":
+      context.setStrokeColor(ink)
+      context.setLineWidth(1.2)
+      let origin = CGPoint(x: gauge.maxX, y: gauge.minY)
+      let maxR = min(gauge.width, gauge.height)
+      for ring in 1...3 {
+        context.addArc(center: origin, radius: maxR * 0.28 * CGFloat(ring), startAngle: .pi / 2, endAngle: .pi, clockwise: false)
+      }
+      context.strokePath()
+    default:
+      break
+    }
+  }
+
+  private func drawLiveSpeed(in context: CGContext, gauge: CGRect, speed: Int, accent: (CGFloat, CGFloat, CGFloat)) {
+    let ink = CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 1)
+    let shadow = CGColor(red: 0, green: 0, blue: 0, alpha: 0.85)
+    let origin = CGPoint(x: gauge.midX, y: gauge.minY + gauge.height * 0.16)
+    draw("\(speed)", at: CGPoint(x: origin.x + 2, y: origin.y - 2), size: gauge.height * 0.22, context: context, color: shadow, center: true)
+    draw("\(speed)", at: origin, size: gauge.height * 0.22, context: context, color: ink, center: true)
+    draw("km/h", at: CGPoint(x: gauge.midX, y: gauge.minY + gauge.height * 0.08), size: gauge.height * 0.055, context: context, color: ink, center: true)
   }
 
   private func applyBackground(_ path: String?) {
@@ -430,62 +544,6 @@ final class CarbitH264Capture: NSObject {
     context.addPath(CGPath(roundedRect: box, cornerWidth: 10, cornerHeight: 10, transform: nil))
     context.fillPath()
     draw(clockFormat.string(from: Date()), at: CGPoint(x: box.midX, y: box.midY - box.height * 0.2), size: box.height * 0.55, context: context, color: CGColor(red: 0.95, green: 0.97, blue: 1, alpha: 1), center: true)
-  }
-
-  private func drawSpeedometer(in context: CGContext, gauge: CGRect, speed: Int) {
-    let h = gauge.height
-    let radius = min(gauge.width * 0.36, gauge.height * 0.30)
-    let center = CGPoint(x: gauge.midX, y: gauge.midY + h * 0.04)
-    let fraction = CGFloat(min(max(speed, 0), 160)) / 160
-    let start = CGFloat.pi * 1.25
-    let travel = CGFloat.pi * 1.5
-    let ring = CGColor(red: 0.18, green: 0.78, blue: 0.86, alpha: 1)
-    let dim = CGColor(red: 0.45, green: 0.62, blue: 0.70, alpha: 1)
-    let amber = CGColor(red: 1, green: 0.55, blue: 0.16, alpha: 1)
-
-    context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.45))
-    context.addArc(center: center, radius: radius * 1.08, startAngle: 0, endAngle: .pi * 2, clockwise: false)
-    context.fillPath()
-
-    context.setStrokeColor(CGColor(red: 0.10, green: 0.16, blue: 0.20, alpha: 1))
-    context.setLineWidth(max(10, h * 0.028))
-    context.addArc(center: center, radius: radius, startAngle: start, endAngle: start - travel, clockwise: true)
-    context.strokePath()
-
-    if fraction > 0 {
-      context.setStrokeColor(ring)
-      context.setLineWidth(max(4, h * 0.012))
-      context.addArc(center: center, radius: radius, startAngle: start, endAngle: start - travel * fraction, clockwise: true)
-      context.strokePath()
-    }
-
-    context.setStrokeColor(dim)
-    context.setLineWidth(max(2, h * 0.005))
-    for tick in 0...8 {
-      let angle = start - travel * CGFloat(tick) / 8
-      let inner = radius * (tick % 2 == 0 ? 0.76 : 0.84)
-      let outer = radius * 0.95
-      context.move(to: point(center, angle, inner))
-      context.addLine(to: point(center, angle, outer))
-    }
-    context.strokePath()
-
-    let needle = start - travel * fraction
-    context.setStrokeColor(amber)
-    context.setLineWidth(max(3, h * 0.012))
-    context.setLineCap(.round)
-    context.move(to: center)
-    context.addLine(to: point(center, needle, radius * 0.78))
-    context.strokePath()
-    context.setLineCap(.butt)
-
-    context.setFillColor(ring)
-    context.addArc(center: center, radius: max(4, radius * 0.07), startAngle: 0, endAngle: .pi * 2, clockwise: false)
-    context.fillPath()
-
-    let ink = CGColor(red: 0.90, green: 0.96, blue: 1, alpha: 1)
-    draw("\(speed)", at: CGPoint(x: center.x, y: center.y - radius * 0.22), size: h * 0.11, context: context, color: ink, center: true)
-    draw("km/h", at: CGPoint(x: center.x, y: center.y - radius * 0.48), size: h * 0.055, context: context, color: ring, center: true)
   }
 
   private func point(_ center: CGPoint, _ angle: CGFloat, _ radius: CGFloat) -> CGPoint {
@@ -604,12 +662,11 @@ final class CarbitH264Capture: NSObject {
 extension CarbitH264Capture: CLLocationManagerDelegate {
   func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
     guard let loc = locations.last else { return }
+    let accuracy = loc.horizontalAccuracy
+    if accuracy < 0 || accuracy > 80 { return }
     lock.lock()
-    if loc.speed >= 0 {
-      speedKmh = min(220, Int((loc.speed * 3.6).rounded()))
-    }
     mapCenter = loc.coordinate
-    course = loc.course
+    if loc.course >= 0 { course = loc.course }
     lock.unlock()
   }
 

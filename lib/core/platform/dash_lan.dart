@@ -112,32 +112,60 @@ Future<String?> dashDvrPost(String host, String body) async {
   }
 }
 
-/// GET للفيديو أو الصورة. على iOS يمر من URLSession من غير بيانات الموبايل.
-Future<bool> downloadDashFile(String url, String dest) async {
+class DashFetch {
+  const DashFetch.ok() : ok = true, error = null;
+  const DashFetch.fail(this.error) : ok = false;
+
+  final bool ok;
+  final String? error;
+}
+
+/// GET للفيديو أو الصورة. على iOS من واجهة الواي فاي، من غير بيانات الموبايل.
+Future<DashFetch> fetchDashFile(String url, String dest) async {
   if (Platform.isIOS) {
     try {
-      final saved = await _channel.invokeMethod<String>('dvrDownload', {'url': url, 'path': dest});
-      return saved != null && await File(saved).exists();
-    } catch (_) {
-      return false;
+      final raw = await _channel.invokeMethod<Object?>('dvrDownload', {'url': url, 'path': dest});
+      if (raw is Map) {
+        final path = raw['path'] as String?;
+        final error = raw['error'] as String?;
+        if (path != null && path.isNotEmpty) {
+          final file = File(path);
+          if (await file.exists() && await file.length() > 32) return const DashFetch.ok();
+          return DashFetch.fail(error ?? 'empty file');
+        }
+        return DashFetch.fail(error ?? 'no file');
+      }
+      if (raw is String && raw.isNotEmpty) {
+        final file = File(raw);
+        if (await file.exists() && await file.length() > 32) return const DashFetch.ok();
+        return const DashFetch.fail('empty file');
+      }
+      return const DashFetch.fail('no reply');
+    } catch (error) {
+      return DashFetch.fail('$error');
     }
   }
   final client = HttpClient();
   try {
     final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
     final response = await request.close().timeout(const Duration(minutes: 3));
-    if (response.statusCode != 200) return false;
+    if (response.statusCode != 200) return DashFetch.fail('http ${response.statusCode}');
     final file = File(dest);
     await file.parent.create(recursive: true);
     final sink = file.openWrite();
     await response.pipe(sink);
     await sink.close();
-    return true;
-  } catch (_) {
-    return false;
+    if (!await file.exists() || await file.length() < 32) return const DashFetch.fail('empty file');
+    return const DashFetch.ok();
+  } catch (error) {
+    return DashFetch.fail('$error');
   } finally {
     client.close(force: true);
   }
+}
+
+Future<bool> downloadDashFile(String url, String dest) async {
+  return (await fetchDashFile(url, dest)).ok;
 }
 
 /// نفس فرع `C5006j91.m9468q` لما المسار من غير بوابة: آخر خانة من عنوان الواجهة تبقى 1.

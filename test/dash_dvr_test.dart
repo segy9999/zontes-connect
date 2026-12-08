@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:zontes_connect/core/platform/dash_face.dart';
 import 'package:zontes_connect/core/platform/dash_meter.dart';
 import 'package:zontes_connect/core/protocol/ble_bike_client.dart';
 import 'package:zontes_connect/core/protocol/dash_dvr.dart';
+import 'package:zontes_connect/services/scooter_remote.dart';
 
 void main() {
   test('DVR list uses the NConnect video fields', () {
@@ -38,5 +41,46 @@ void main() {
     expect(dashLayoutName('split'), 'split');
     expect(dashLayoutName(null), 'split');
     expect(dashLayoutName('gauge'), 'split');
+  });
+
+  test('a different camera port is rewritten onto the gateway that answered', () {
+    const base = 'http://192.168.3.1:7686';
+    expect(dvrAbs('http://192.168.3.1:80/mnt/a.mp4', base), 'http://192.168.3.1:7686/mnt/a.mp4');
+    expect(dvrAbs('http://192.168.49.1:8080/mnt/a.mp4', 'http://192.168.49.1:7686'), 'http://192.168.49.1:7686/mnt/a.mp4');
+    expect(dvrLocalName('clip', 'http://192.168.3.1:7686/mnt/ride.mp4', image: false), 'ride.mp4');
+    expect(dvrLocalName('morning', 'http://192.168.3.1:7686/mnt/morning', image: false), 'morning.mp4');
+  });
+
+  test('every gauge menu style has an encoder face', () {
+    for (final style in DashStyle.values) {
+      expect(dashFaceFor(style.name).id, style.name);
+    }
+    expect(dashFaceFor('vice').asset, 'assets/gauges/gauge_vice.jpg');
+    expect(dashFaceFor('night').accent, isNot(dashFaceFor('vice').accent));
+    expect(dashFaceFor('photo').asset, isNull);
+    expect(dashFaceFor('berlint').fill, isNot(dashFaceFor('carbon').fill));
+    expect(dashFaceFor('radar').accent, 0x39FF14);
+  });
+
+  test('speed stays 0 until the phone is actually moving', () {
+    expect(kmhFromFix(speedMps: 3 / 3.6, accuracyMeters: 8), 0);
+    expect(kmhFromFix(speedMps: 4.4 / 3.6, accuracyMeters: 12), 0);
+    expect(kmhFromFix(speedMps: 18 / 3.6, accuracyMeters: 120), 0);
+    expect(kmhFromFix(speedMps: 18 / 3.6, accuracyMeters: 8), 18);
+    expect(kmhFromFix(speedMps: -1, accuracyMeters: 5), 0);
+    expect(kmhFromFix(speedMps: double.nan, accuracyMeters: 5), 0);
+    final noisy = Position(
+      longitude: 31,
+      latitude: 30,
+      timestamp: DateTime.utc(2026),
+      accuracy: 10,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 3 / 3.6,
+      speedAccuracy: 1,
+    );
+    expect(kmhFromPosition(noisy), 0);
   });
 }

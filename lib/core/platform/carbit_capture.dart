@@ -53,6 +53,9 @@ Future<void> setCarbitMeter({
   double? latitude,
   double? longitude,
   String layout = 'split',
+  String theme = 'vice',
+  int accent = 0xFF4FA3,
+  int fill = 0x1A0A14,
 }) async {
   if (!Platform.isIOS) return;
   try {
@@ -62,6 +65,9 @@ Future<void> setCarbitMeter({
       'latitude': latitude,
       'longitude': longitude,
       'layout': layout == 'map' ? 'map' : 'split',
+      'theme': theme,
+      'accent': accent,
+      'fill': fill,
     });
   } catch (_) {}
 }

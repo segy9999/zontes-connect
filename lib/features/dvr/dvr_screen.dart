@@ -169,13 +169,14 @@ class _DvrScreenState extends State<DvrScreen> {
       await folder.create(recursive: true);
       final safe = clip.name.replaceAll(RegExp(r'[^0-9A-Za-z_.-]'), '_');
       final file = File('${folder.path}/${_camera}_${_date ?? ''}_$safe');
-      final saved = await downloadDashFile(clip.playUrl, file.path);
-      if (!saved) throw DashDvrException('dvrOffline');
+      final fetched = await fetchDashFile(clip.playUrl, file.path);
+      if (!fetched.ok) throw DashDvrException('dvrOffline', detail: fetched.error);
       if (!mounted) return;
       messenger.showSnackBar(SnackBar(content: Text(lang.t('dvrSaved'))));
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      messenger.showSnackBar(SnackBar(content: Text(lang.t('dvrOffline'))));
+      final detail = error is DashDvrException ? error.detail : null;
+      messenger.showSnackBar(SnackBar(content: Text(detail == null || detail.isEmpty ? lang.t('dvrOffline') : detail)));
     } finally {
       if (mounted) setState(() => _saving = null);
     }

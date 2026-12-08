@@ -187,16 +187,47 @@ String? clipDay(String name) {
 
 /// Absolute camera URLs stay as they are. A path is joined to [base] once.
 /// A value that already contains `http://host:port` is not prefixed again.
+/// A dash host with a different port is rewritten onto [base], the gateway we already reached.
 String dvrAbs(String raw, String base) {
   var value = raw.trim();
   if (value.isEmpty) return '';
+  final String resolved;
   final marks = RegExp(r'https?://').allMatches(value).toList();
-  if (marks.isNotEmpty) return value.substring(marks.last.start);
-  if (value.startsWith('//')) return 'http:$value';
-  if (RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:/|$)').hasMatch(value)) {
-    return 'http://$value';
+  if (marks.isNotEmpty) {
+    resolved = value.substring(marks.last.start);
+  } else if (value.startsWith('//')) {
+    resolved = 'http:$value';
+  } else if (RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:/|$)').hasMatch(value)) {
+    resolved = 'http://$value';
+  } else {
+    final root = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
+    resolved = value.startsWith('/') ? '$root$value' : '$root/$value';
   }
-  final root = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
-  if (value.startsWith('/')) return '$root$value';
-  return '$root/$value';
+  return _onDashOrigin(resolved, base);
+}
+
+/// اسم ملف محلي بامتداد، عشان المشغّل يعرف نوع المقطع.
+String dvrLocalName(String name, String playUrl, {required bool image}) {
+  final pathName = Uri.tryParse(playUrl)?.path.split('/').where((part) => part.isNotEmpty).lastOrNull ?? '';
+  final raw = pathName.contains('.') ? pathName : name;
+  var safe = raw.replaceAll(RegExp(r'[^0-9A-Za-z_.-]'), '_');
+  if (safe.isEmpty || safe == '.' || safe == '_') safe = image ? 'photo.jpg' : 'clip.mp4';
+  if (!safe.contains('.')) safe = image ? '$safe.jpg' : '$safe.mp4';
+  if (safe.length > 64) safe = safe.substring(safe.length - 64);
+  return safe;
+}
+
+String _onDashOrigin(String resolved, String base) {
+  final uri = Uri.tryParse(resolved);
+  final root = Uri.tryParse(base);
+  if (uri == null || root == null || uri.host.isEmpty || root.host.isEmpty) return resolved;
+  if (!isDashPrefix(uri.host) || !isDashPrefix(root.host)) return resolved;
+  final port = root.hasPort ? root.port : NConnectZontesConstants.dvrPort;
+  return Uri(
+    scheme: root.scheme.isEmpty ? 'http' : root.scheme,
+    host: root.host,
+    port: port,
+    path: uri.path.isEmpty ? '/' : uri.path,
+    query: uri.query.isEmpty ? null : uri.query,
+  ).toString();
 }

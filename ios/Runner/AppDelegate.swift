@@ -1,5 +1,6 @@
 import Darwin
 import Flutter
+import Network
 import UIKit
 
 @main
@@ -76,13 +77,19 @@ import UIKit
         let latitude = args?["latitude"] as? NSNumber
         let longitude = args?["longitude"] as? NSNumber
         let mapOnly = (args?["layout"] as? String) == "map"
+        let theme = args?["theme"] as? String ?? "vice"
+        let accent = (args?["accent"] as? NSNumber)?.intValue ?? 0xFF4FA3
+        let fill = (args?["fill"] as? NSNumber)?.intValue ?? 0x1A0A14
         CarbitH264Capture.shared.setMeter(
           speedKmh: speed,
           backgroundPath: path,
           latitude: latitude?.doubleValue ?? 0,
           longitude: longitude?.doubleValue ?? 0,
           hasCoord: latitude != nil && longitude != nil,
-          mapOnly: mapOnly
+          mapOnly: mapOnly,
+          theme: theme,
+          accent: accent,
+          fill: fill
         )
         result(nil)
       default:
@@ -206,7 +213,9 @@ enum DashRoute {
     request.httpBody = body.data(using: .utf8)
     let config = URLSessionConfiguration.ephemeral
     config.allowsCellularAccess = false
-    config.waitsForConnectivity = true
+    config.allowsConstrainedNetworkAccess = true
+    config.allowsExpensiveNetworkAccess = true
+    config.waitsForConnectivity = false
     config.timeoutIntervalForRequest = 15
     config.timeoutIntervalForResource = 15
     let session = URLSession(configuration: config)
@@ -223,44 +232,179 @@ enum DashRoute {
     }.resume()
   }
 
+  /// الملف بيتجاب من واي فاي الشاشة حتى لو الـ 5G هو المسار الافتراضي.
   static func dvrDownload(urlString: String, dest: String, result: @escaping FlutterResult) {
-    guard let url = URL(string: urlString),
+    let cleaned = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let url = URL(string: cleaned),
           let host = url.host,
-          url.scheme == "http" || url.scheme == "https",
+          url.scheme == "http",
           prefixes.contains(where: { host.hasPrefix($0) }) else {
-      result(nil)
+      result(["error": "bad url"])
       return
     }
-    let config = URLSessionConfiguration.ephemeral
-    config.allowsCellularAccess = false
-    config.waitsForConnectivity = true
-    config.timeoutIntervalForRequest = 30
-    config.timeoutIntervalForResource = 180
-    let session = URLSession(configuration: config)
-    session.downloadTask(with: url) { temp, response, error in
-      defer { session.finishTasksAndInvalidate() }
-      guard error == nil,
-            let http = response as? HTTPURLResponse,
-            (200...299).contains(http.statusCode),
-            let temp else {
-        DispatchQueue.main.async { result(nil) }
+    let port = UInt16(url.port ?? 80)
+    guard let nwPort = NWEndpoint.Port(rawValue: port) else {
+      result(["error": "bad port"])
+      return
+    }
+    var path = url.path.isEmpty ? "/" : url.path
+    if let query = url.query, !query.isEmpty {
+      path += "?\(query)"
+    }
+    let header = "GET \(path) HTTP/1.1\r\nHost: \(host):\(port)\r\nConnection: close\r\nAccept: */*\r\n\r\n"
+    let params = NWParameters.tcp
+    params.requiredInterfaceType = .wifi
+    params.prohibitExpensivePaths = false
+    let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
+    let queue = DispatchQueue(label: "zontes.dvr.download")
+    let once = NSLock()
+    var didFinish = false
+    var waiting = ""
+    var buffer = Data()
+    func finish(_ payload: [String: String]) {
+      once.lock()
+      if didFinish {
+        once.unlock()
         return
       }
-      let destURL = URL(fileURLWithPath: dest)
-      do {
-        try FileManager.default.createDirectory(
-          at: destURL.deletingLastPathComponent(),
-          withIntermediateDirectories: true
-        )
-        if FileManager.default.fileExists(atPath: dest) {
-          try FileManager.default.removeItem(at: destURL)
-        }
-        try FileManager.default.moveItem(at: temp, to: destURL)
-        DispatchQueue.main.async { result(dest) }
-      } catch {
-        DispatchQueue.main.async { result(nil) }
+      didFinish = true
+      once.unlock()
+      connection.cancel()
+      DispatchQueue.main.async { result(payload) }
+    }
+    connection.stateUpdateHandler = { state in
+      switch state {
+      case .ready:
+        connection.send(content: Data(header.utf8), completion: .contentProcessed { error in
+          if let error {
+            finish(["error": error.localizedDescription])
+            return
+          }
+          func readMore() {
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { data, _, isComplete, error in
+              if let data, !data.isEmpty { buffer.append(data) }
+              if buffer.count > 80 * 1024 * 1024 {
+                finish(["error": "file too large"])
+                return
+              }
+              if let error {
+                finish(["error": error.localizedDescription])
+                return
+              }
+              if isComplete || httpBodyReady(buffer) {
+                writeHttpBody(buffer, dest: dest, finish: finish)
+                return
+              }
+              readMore()
+            }
+          }
+          readMore()
+        })
+      case .waiting(let error):
+        waiting = error.localizedDescription
+      case .failed(let error):
+        finish(["error": error.localizedDescription])
+      default:
+        break
       }
-    }.resume()
+    }
+    connection.start(queue: queue)
+    queue.asyncAfter(deadline: .now() + 180) {
+      finish(["error": waiting.isEmpty ? "timeout" : waiting])
+    }
+  }
+
+  private static func findBytes(_ haystack: Data, _ needle: Data, from start: Int = 0) -> Range<Int>? {
+    if needle.isEmpty || start < 0 || start > haystack.count { return nil }
+    let last = haystack.count - needle.count
+    if start > last { return nil }
+    var index = start
+    while index <= last {
+      if haystack[index..<(index + needle.count)].elementsEqual(needle) {
+        return index..<(index + needle.count)
+      }
+      index += 1
+    }
+    return nil
+  }
+
+  private static func httpBodyReady(_ raw: Data) -> Bool {
+    guard let separator = findBytes(raw, Data([13, 10, 13, 10])),
+          let header = String(data: raw.subdata(in: 0..<separator.lowerBound), encoding: .utf8)?.lowercased() else {
+      return false
+    }
+    if header.contains("transfer-encoding: chunked") {
+      let marker = Data([48, 13, 10, 13, 10])
+      return findBytes(raw, marker, from: max(0, raw.count - 16)) != nil
+    }
+    for line in header.split(separator: "\n") {
+      let text = line.trimmingCharacters(in: .whitespaces)
+      guard text.hasPrefix("content-length:") else { continue }
+      let digits = text.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)
+      guard let length = Int(digits), length >= 0 else { return false }
+      return raw.count >= separator.upperBound + length
+    }
+    return false
+  }
+
+  private static func writeHttpBody(_ raw: Data, dest: String, finish: @escaping ([String: String]) -> Void) {
+    guard let separator = findBytes(raw, Data([13, 10, 13, 10])) else {
+      finish(["error": "no http header"])
+      return
+    }
+    let headerData = raw.subdata(in: 0..<separator.lowerBound)
+    guard let header = String(data: headerData, encoding: .utf8) else {
+      finish(["error": "bad header"])
+      return
+    }
+    let status = header.split(separator: "\r\n", maxSplits: 1).first ?? ""
+    let fields = status.split(separator: " ")
+    let code = fields.count > 1 ? Int(fields[1]) ?? 0 : 0
+    if !(200...299).contains(code) {
+      finish(["error": "http \(code)"])
+      return
+    }
+    var body = raw.subdata(in: separator.upperBound..<raw.count)
+    if header.lowercased().contains("transfer-encoding: chunked") {
+      guard let decoded = decodeChunks(body) else {
+        finish(["error": "bad chunks"])
+        return
+      }
+      body = decoded
+    }
+    if body.count < 32 {
+      finish(["error": "empty file \(body.count)"])
+      return
+    }
+    let destURL = URL(fileURLWithPath: dest)
+    do {
+      try FileManager.default.createDirectory(at: destURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try body.write(to: destURL, options: .atomic)
+      finish(["path": dest])
+    } catch {
+      finish(["error": error.localizedDescription])
+    }
+  }
+
+  private static func decodeChunks(_ data: Data) -> Data? {
+    var out = Data()
+    var offset = 0
+    let crlf = Data([13, 10])
+    while offset < data.count {
+      guard let lineEnd = findBytes(data, crlf, from: offset) else { return out.isEmpty ? nil : out }
+      let sizeLine = String(data: data.subdata(in: offset..<lineEnd.lowerBound), encoding: .ascii) ?? ""
+      let hex = sizeLine.split(separator: ";").first.map(String.init) ?? ""
+      guard let size = Int(hex.trimmingCharacters(in: .whitespaces), radix: 16) else { return nil }
+      offset = lineEnd.upperBound
+      if size == 0 { return out }
+      if offset + size > data.count { return nil }
+      out.append(data.subdata(in: offset..<(offset + size)))
+      offset += size
+      if offset + 2 <= data.count, data[offset] == 13, data[offset + 1] == 10 {
+        offset += 2
+      }
+    }
+    return out.isEmpty ? nil : out
   }
 
   private static func wifiAddress() -> String? {
