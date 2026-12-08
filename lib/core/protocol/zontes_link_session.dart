@@ -272,7 +272,7 @@ class ZontesLinkSession {
     var open = true;
     unawaited(socket.done.then((_) {
       open = false;
-    }, onError: (Object _, StackTrace _) {
+    }, onError: (Object _, StackTrace __) {
       open = false;
     }));
     while (!_closed && open && DateTime.now().isBefore(deadline)) {
