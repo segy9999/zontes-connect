@@ -8,6 +8,7 @@ import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/carplay/carplay_screen.dart';
 import 'package:zontes_connect/features/dvr/dvr_screen.dart';
+import 'package:zontes_connect/features/status/status_screen.dart';
 import 'package:zontes_connect/features/youtube/youtube_split_screen.dart';
 import 'package:zontes_connect/features/dashboard/dashboard_screen.dart';
 import 'package:zontes_connect/features/dashboard/dash_preview.dart';
@@ -50,6 +51,17 @@ class HomeScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
           children: [
             _Header(link: remote.link, onBluetooth: remote.connectScooter),
+            if (remote.leftOpen) ...[
+              const SizedBox(height: 10),
+              _Note(text: lang.t('leftOpen'), color: ZcColors.red),
+            ],
+            if (remote.leaveHint?.rain == true) ...[
+              const SizedBox(height: 10),
+              _Note(text: '${lang.t('rainLine')}${remote.leaveHint?.temp == null ? '' : ' · ${remote.leaveHint!.temp}°'}', color: ZcColors.cyan),
+            ] else if (remote.leaveHint?.hot == true) ...[
+              const SizedBox(height: 10),
+              _Note(text: '${lang.t('hotLine')} · ${remote.leaveHint?.temp}°', color: ZcColors.gold),
+            ],
             const SizedBox(height: 12),
             _Hero(),
             Center(
@@ -59,9 +71,12 @@ class HomeScreen extends StatelessWidget {
                 onPressed: () async {
                   if (!remote.canStart) {
                     await remote.connectScooter();
-                    if (!context.mounted || remote.lastError == null) return;
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t(remote.lastError!))));
-                    return;
+                    if (!context.mounted || !remote.canStart) {
+                      if (context.mounted && remote.lastError != null) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t(remote.lastError!))));
+                      }
+                      return;
+                    }
                   }
                   await remote.togglePower();
                   if (!context.mounted || remote.lastError == null) return;
@@ -100,6 +115,32 @@ class HomeScreen extends StatelessWidget {
               subtitle: lang.t('findSub'),
               onSend: remote.findScooter,
             ),
+            const SizedBox(height: 12),
+            _CarPlayCard(
+              title: lang.t('statusTitle'),
+              subtitle: lang.t('statusSub'),
+              icon: Icons.monitor_heart_outlined,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatusScreen())),
+            ),
+            const SizedBox(height: 12),
+            _LockDone(
+              title: lang.t('lockDone'),
+              subtitle: lang.t('lockDoneSub'),
+              onSend: () async {
+                await remote.lockDown();
+                if (!context.mounted || remote.lastError != null) {
+                  if (context.mounted && remote.lastError != null) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t(remote.lastError!))));
+                  }
+                  return;
+                }
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t('lockDoneOk'))));
+              },
+            ),
+            if (remote.lastSeen != null) ...[
+              const SizedBox(height: 12),
+              _SeenLine(spot: remote.lastSeen!, label: lang.t('seenLine')),
+            ],
             const SizedBox(height: 12),
             _ParkCard(
               spot: remote.parking,
@@ -203,7 +244,7 @@ class _Header extends StatelessWidget {
     final (label, color) = switch (link) {
       LinkState.connected => (lang.t('connected'), ZcColors.ok),
       LinkState.connecting => (lang.t('connecting'), ZcColors.orange),
-      LinkState.disconnected => (lang.t('disconnected'), ZcColors.sub),
+      LinkState.disconnected => (lang.t('nearWait'), ZcColors.sub),
       LinkState.error => (lang.t('linkError'), ZcColors.red),
     };
     return Row(
@@ -560,6 +601,102 @@ class _CarPlayCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _Note extends StatelessWidget {
+  const _Note({required this.text, required this.color});
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.8)),
+      ),
+      child: Text(text, style: TextStyle(color: color, fontWeight: FontWeight.w700, height: 1.35)),
+    );
+  }
+}
+
+class _LockDone extends StatelessWidget {
+  const _LockDone({required this.title, required this.subtitle, required this.onSend});
+
+  final String title;
+  final String subtitle;
+  final Future<void> Function() onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFF071426),
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: onSend,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: ZcColors.gold.withValues(alpha: 0.8)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.lock_rounded, color: ZcColors.gold, size: 28),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+                    Text(subtitle, style: const TextStyle(color: ZcColors.sub, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SeenLine extends StatelessWidget {
+  const _SeenLine({required this.spot, required this.label});
+
+  final ParkingSpot spot;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = ZcLang.of(context);
+    final minutes = DateTime.now().difference(spot.at).inMinutes;
+    final when = minutes < 1
+        ? lang.t('parkNow')
+        : minutes < 60
+            ? '${lang.t('parkMins')} $minutes ${lang.t('parkMinUnit')}'
+            : '${lang.t('parkMins')} ${minutes ~/ 60} ${lang.t('parkHours')}';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF071426),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF1B4E86)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.bluetooth_searching_rounded, color: ZcColors.cyan, size: 22),
+          const SizedBox(width: 10),
+          Expanded(child: Text('$label · $when', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700))),
+        ],
       ),
     );
   }

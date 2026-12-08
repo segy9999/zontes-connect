@@ -17,5 +17,8 @@ Future<bool> requestDevicePermissions() async {
           Permission.locationWhenInUse,
         ];
   final result = await permissions.request();
+  if (Platform.isAndroid) {
+    await Permission.notification.request();
+  }
   return result.values.every((status) => status.isGranted || status.isLimited);
 }

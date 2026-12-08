@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:zontes_connect/core/platform/dash_lan.dart';
 import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
 
 class DashClip {
@@ -12,60 +13,80 @@ class DashClip {
 }
 
 class DashDvrException implements Exception {
-  DashDvrException(this.code);
+  DashDvrException(this.code, {this.detail});
   final String code;
+  final String? detail;
 }
 
-/// نفس طلبات NConnect على كاميرا الشاشة: POST JSON على المنفذ 7686.
+/// نفس طلبات NConnect على كاميرا الشاشة: POST JSON على منفذ 7686 لبوابة الواي فاي.
 class DashDvr {
-  DashDvr({String? endpoint}) : endpoint = endpoint ?? 'http://${NConnectZontesConstants.dvrHost}:${NConnectZontesConstants.dvrPort}';
+  DashDvr({this.endpoint});
 
-  final String endpoint;
+  final String? endpoint;
+  String? lastEndpoint;
+  List<String> tried = const [];
 
   Future<List<String>> dates(String camera) async {
-    final body = await _postJson({'previewType': camera, 'METHOD': 'VIDEO.DATE'});
-    if (body == null) throw DashDvrException('dvrOffline');
+    final body = await _postRaw(dvrDateBody(camera));
+    if (body == null) throw DashDvrException('dvrOffline', detail: tried.join(' · '));
     return dvrDateList(body);
   }
 
   Future<List<String>> times(String camera, String date) async {
-    final body = await _postJson({'METHOD': 'VIDEO.TIME', 'date': date, 'previewType': camera});
-    if (body == null) throw DashDvrException('dvrOffline');
+    final body = await _postRaw(dvrTimeBody(camera, date));
+    if (body == null) throw DashDvrException('dvrOffline', detail: tried.join(' · '));
     return dvrTimeList(body);
   }
 
   Future<List<DashClip>> clips(String camera, String date, String time) async {
-    final body = await _postJson({
-      'date': date,
-      'index': 0,
-      'num': 120,
-      'previewType': camera,
-      'sort': 'des',
-      'time': time,
-      'METHOD': 'VIDEO.INFO.LIST',
-    });
-    if (body == null) throw DashDvrException('dvrOffline');
-    return dvrClipList(body);
+    final body = await _postRaw(dvrListBody(camera, date, time));
+    if (body == null) throw DashDvrException('dvrOffline', detail: tried.join(' · '));
+    return dvrClipList(body, base: lastEndpoint ?? _fallback);
   }
 
-  Future<List<DashClip>> pictures(String camera) async {
-    final body = await _postJson({
-      'index': 0,
-      'num': 100,
-      'previewType': camera,
-      'sort': 'des',
-      'METHOD': 'PICTURE.INFO.LIST',
-    });
-    if (body == null) throw DashDvrException('dvrOffline');
-    return dvrPictureList(body);
+  Future<List<DashClip>> pictures() async {
+    final body = await _postRaw(dvrPictureBody());
+    if (body == null) throw DashDvrException('dvrOffline', detail: tried.join(' · '));
+    return dvrPictureList(body, base: lastEndpoint ?? _fallback);
   }
 
-  Future<String?> _postJson(Map<String, Object> body) => _post(jsonEncode(body));
+  Future<String?> _postRaw(String body) async {
+    final hosts = await _hosts();
+    tried = [for (final host in hosts) '$host:${NConnectZontesConstants.dvrPort}'];
+    try {
+      for (final host in hosts) {
+        final target = 'http://$host:${NConnectZontesConstants.dvrPort}';
+        final text = await _post(target, body);
+        if (text != null) {
+          lastEndpoint = target;
+          return text;
+        }
+      }
+      return null;
+    } finally {
+      await _unbindWifi();
+    }
+  }
 
-  Future<String?> _post(String body) async {
+  Future<List<String>> _hosts() async {
+    final fixed = endpoint;
+    if (fixed != null) {
+      final host = Uri.parse(fixed).host;
+      return [host.isEmpty ? NConnectZontesConstants.dvrHost : host];
+    }
+    final lan = await readDashLan(bind: Platform.isAndroid);
+    return [lan.host];
+  }
+
+  Future<void> _unbindWifi() async {
+    if (endpoint != null) return;
+    await releaseDashLan();
+  }
+
+  Future<String?> _post(String target, String body) async {
     final client = HttpClient();
     try {
-      final request = await client.postUrl(Uri.parse(endpoint)).timeout(const Duration(seconds: 8));
+      final request = await client.postUrl(Uri.parse(target)).timeout(const Duration(seconds: 8));
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
       request.add(utf8.encode(body));
       final response = await request.close().timeout(const Duration(seconds: 12));
@@ -78,6 +99,17 @@ class DashDvr {
     }
   }
 }
+
+const _fallback = 'http://${NConnectZontesConstants.dvrHost}:${NConnectZontesConstants.dvrPort}';
+
+String dvrDateBody(String camera) => '{"previewType": "$camera","METHOD": "VIDEO.DATE"}';
+
+String dvrTimeBody(String camera, String date) => '{"METHOD": "VIDEO.TIME","date": "$date","previewType": "$camera"}';
+
+String dvrListBody(String camera, String date, String time) =>
+    '{"date": "$date","index": 0,"num": 120,"previewType": "$camera","sort": "des","time": "$time","METHOD": "VIDEO.INFO.LIST"}';
+
+String dvrPictureBody() => '{"index": 0,"num": 100,"previewType": "all","sort": "des","METHOD": "PICTURE.INFO.LIST"}';
 
 List<String> dvrDateList(String body) {
   final list = jsonDecode(body);
@@ -101,7 +133,7 @@ List<String> dvrTimeList(String body) {
   return result;
 }
 
-List<DashClip> dvrClipList(String body) {
+List<DashClip> dvrClipList(String body, {String base = _fallback}) {
   final list = jsonDecode(body);
   if (list is! Map) return const [];
   final videos = list['videoBeanList'];
@@ -109,19 +141,19 @@ List<DashClip> dvrClipList(String body) {
   final clips = <DashClip>[];
   for (final item in videos) {
     if (item is! Map) continue;
-    final play = _abs(item['playUrl']?.toString() ?? '');
+    final play = dvrAbs(item['playUrl']?.toString() ?? '', base);
     if (play.isEmpty) continue;
     final name = item['name']?.toString();
     clips.add(DashClip(
       name: (name == null || name.isEmpty) ? 'video.mp4' : name,
       playUrl: play,
-      thumbUrl: _abs(item['thumbUrl']?.toString() ?? ''),
+      thumbUrl: dvrAbs(item['thumbUrl']?.toString() ?? '', base),
     ));
   }
   return clips;
 }
 
-List<DashClip> dvrPictureList(String body) {
+List<DashClip> dvrPictureList(String body, {String base = _fallback}) {
   final list = jsonDecode(body);
   if (list is! Map) return const [];
   final photos = list['pictureBeanList'];
@@ -129,13 +161,13 @@ List<DashClip> dvrPictureList(String body) {
   final clips = <DashClip>[];
   for (final item in photos) {
     if (item is! Map) continue;
-    final play = _abs(item['pictureUrl']?.toString() ?? '');
+    final play = dvrAbs(item['pictureUrl']?.toString() ?? '', base);
     if (play.isEmpty) continue;
     final name = item['name']?.toString();
     clips.add(DashClip(
       name: (name == null || name.isEmpty) ? play.split('/').last : name,
       playUrl: play,
-      thumbUrl: _abs(item['thumbUrl']?.toString() ?? ''),
+      thumbUrl: dvrAbs(item['thumbUrl']?.toString() ?? '', base),
     ));
   }
   return clips;
@@ -147,11 +179,10 @@ String? clipDay(String name) {
   return '${match[1]}-${match[2]}-${match[3]}';
 }
 
-String _abs(String raw) {
+String dvrAbs(String raw, String base) {
   final value = raw.trim();
   if (value.isEmpty) return '';
   if (value.startsWith('http://') || value.startsWith('https://')) return value;
-  final base = 'http://${NConnectZontesConstants.dvrHost}:${NConnectZontesConstants.dvrPort}';
   if (value.startsWith('/')) return '$base$value';
   return '$base/$value';
 }

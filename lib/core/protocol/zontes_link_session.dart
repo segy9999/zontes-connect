@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:wifi_iot/wifi_iot.dart';
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
+import 'package:zontes_connect/core/platform/dash_lan.dart';
 import 'package:zontes_connect/core/platform/device_permissions.dart';
 import 'package:zontes_connect/core/protocol/carbit_frame.dart';
 import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
@@ -45,15 +46,14 @@ class ZontesLinkSession {
       return;
     }
 
-    final hosts = _hosts(await _currentGateway());
-    _emit(LinkPhase.waitingAck, 'بنادي الشاشة على منفذ ${NConnectZontesConstants.carbitMirrorPort}');
+    final lan = await readDashLan(bind: Platform.isAndroid);
+    final where = lan.fromRoute ? 'بوابة الواي فاي ${lan.host}' : 'مفيش بوابة واي فاي، احتياط NConnect ${lan.host}';
+    _emit(LinkPhase.waitingAck, '$where، منفذ ${NConnectZontesConstants.carbitMirrorPort}');
     for (var attempt = 0; attempt < 12 && !_closed && !_dashCalled; attempt++) {
-      for (final host in hosts) {
-        if (_closed || _dashCalled) return;
-        final answered = await _hello(host);
-        if (answered) {
-          _emit(LinkPhase.linked, 'الشاشة ردت على النداء. مستني تكمل الاتصال على 10922');
-        }
+      if (_closed || _dashCalled) return;
+      final answered = await _hello(lan.host);
+      if (answered) {
+        _emit(LinkPhase.linked, 'الشاشة ردت على النداء. مستني تكمل الاتصال على 10922');
       }
       if (!_dashCalled && !_closed) {
         await Future<void>.delayed(const Duration(seconds: 3));
@@ -81,6 +81,7 @@ class ZontesLinkSession {
       } catch (_) {}
     }
     _servers.clear();
+    await releaseDashLan();
     _emit(LinkPhase.idle, 'اتقفل');
   }
 
@@ -182,13 +183,6 @@ class ZontesLinkSession {
     } catch (_) {}
   }
 
-  List<String> _hosts(String? gateway) {
-    final hosts = <String>[];
-    if (gateway != null) hosts.add(gateway);
-    if (!hosts.contains(NConnectZontesConstants.dvrHost)) hosts.add(NConnectZontesConstants.dvrHost);
-    return hosts;
-  }
-
   Future<String?> _phoneIp() async {
     try {
       final ip = await WiFiForIoTPlugin.getIP();
@@ -196,13 +190,6 @@ class ZontesLinkSession {
       if (parts.length == 4 && parts.every((part) => int.tryParse(part) != null)) return ip;
     } catch (_) {}
     return null;
-  }
-
-  Future<String?> _currentGateway() async {
-    final ip = await _phoneIp();
-    if (ip == null) return null;
-    final parts = ip.split('.');
-    return '${parts[0]}.${parts[1]}.${parts[2]}.1';
   }
 
   void _emit(LinkPhase phase, String message) {

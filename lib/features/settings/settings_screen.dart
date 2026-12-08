@@ -12,6 +12,7 @@ import 'package:zontes_connect/features/youtube/youtube_split_screen.dart';
 import 'package:zontes_connect/features/gauges/gauge_screen.dart';
 import 'package:zontes_connect/features/map_wifi/map_wifi_screen.dart';
 import 'package:zontes_connect/features/ride/ride_connect_screen.dart';
+import 'package:zontes_connect/features/status/status_screen.dart';
 import 'package:zontes_connect/services/scooter_remote.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -36,6 +37,12 @@ class SettingsScreen extends StatelessWidget {
               onTap: lang.toggle,
             ),
             const SizedBox(height: 14),
+            _Tile(
+              icon: Icons.monitor_heart_outlined,
+              title: lang.t('statusTitle'),
+              subtitle: lang.t('statusSub'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatusScreen())),
+            ),
             _Tile(
               icon: Icons.bluetooth_rounded,
               title: lang.t('linkSection'),

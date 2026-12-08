@@ -38,6 +38,8 @@
 	<string>واي فاي الشاشة: كار بلاي والخريطة وشكل العداد على شبكة السكوتر</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
 		<key>NSExceptionDomains</key>
 		<dict>
 			<key>192.168.3.1</key>

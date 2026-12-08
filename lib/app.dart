@@ -68,7 +68,7 @@ class _ZontesConnectAppState extends State<ZontesConnectApp> {
   void initState() {
     super.initState();
     _lang.load();
-    _remote.load();
+    _remote.load().whenComplete(_remote.watchNearby);
   }
 
   @override

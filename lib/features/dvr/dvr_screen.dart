@@ -21,6 +21,7 @@ class _DvrScreenState extends State<DvrScreen> {
   var _photosMode = false;
   var _busy = false;
   String? _error;
+  String? _where;
   String? _saving;
   List<String> _dates = const [];
   List<String> _times = const [];
@@ -38,6 +39,7 @@ class _DvrScreenState extends State<DvrScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      _where = null;
       _photosMode = true;
       _times = const [];
       _clips = const [];
@@ -45,7 +47,7 @@ class _DvrScreenState extends State<DvrScreen> {
     });
     await _wake();
     try {
-      final clips = await _dvr.pictures(_camera);
+      final clips = await _dvr.pictures();
       final days = clips.map((clip) => clipDay(clip.name)).whereType<String>().toSet().toList();
       if (!mounted) return;
       setState(() {
@@ -59,6 +61,7 @@ class _DvrScreenState extends State<DvrScreen> {
       setState(() {
         _busy = false;
         _error = error.code;
+        _where = error.detail;
       });
     }
   }
@@ -68,6 +71,7 @@ class _DvrScreenState extends State<DvrScreen> {
       _photosMode = false;
       _busy = true;
       _error = null;
+      _where = null;
       _camera = camera;
       _dates = const [];
       _times = const [];
@@ -89,6 +93,7 @@ class _DvrScreenState extends State<DvrScreen> {
       setState(() {
         _busy = false;
         _error = error.code;
+        _where = error.detail;
       });
     }
   }
@@ -101,6 +106,7 @@ class _DvrScreenState extends State<DvrScreen> {
       _times = const [];
       _clips = const [];
       _error = null;
+      _where = null;
     });
     try {
       final times = await _dvr.times(_camera, date);
@@ -115,6 +121,7 @@ class _DvrScreenState extends State<DvrScreen> {
       setState(() {
         _busy = false;
         _error = error.code;
+        _where = error.detail;
       });
     }
   }
@@ -127,6 +134,7 @@ class _DvrScreenState extends State<DvrScreen> {
       _time = time;
       _clips = const [];
       _error = null;
+      _where = null;
     });
     try {
       final clips = await _dvr.clips(_camera, date, time);
@@ -141,6 +149,7 @@ class _DvrScreenState extends State<DvrScreen> {
       setState(() {
         _busy = false;
         _error = error.code;
+        _where = error.detail;
       });
     }
   }
@@ -231,6 +240,7 @@ class _DvrScreenState extends State<DvrScreen> {
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(lang.t(_error!), style: const TextStyle(color: ZcColors.gold)),
+            if (_where != null) Text(_where!, style: const TextStyle(color: ZcColors.sub)),
           ],
           if (_dates.isNotEmpty) ...[
             const SizedBox(height: 16),

@@ -53,7 +53,13 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
   List<String> tiles = List.of(gaugeTileIds);
   String? packVolts;
   String? airTemp;
+  LeaveHint? leaveHint;
   ParkingSpot? parking;
+  ParkingSpot? lastSeen;
+  DateTime? lastLock;
+  bool leftOpen = false;
+  Timer? _watch;
+  var _quiet = false;
 
   String? lastError;
   int _token = 0;
@@ -68,7 +74,10 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_readPhoneBattery());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_readPhoneBattery());
+      unawaited(_autoConnect());
+    }
   }
 
   Future<void> refreshBattery() => _readPhoneBattery();
@@ -129,6 +138,9 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
       tiles = [for (final id in savedTiles.split(',')) id].where(gaugeTileIds.contains).toList();
     }
     parking = await loadParking();
+    lastSeen = await loadSighting();
+    lastLock = await loadLastLock();
+    leftOpen = await loadLeftOpen();
     link = LinkState.disconnected;
     rides
       ..clear()
@@ -138,15 +150,49 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get canStart => link == LinkState.connected && _bike.isConnected;
 
-  void _onBikeLink() {
-    if (_bike.isConnected || link != LinkState.connected) return;
-    link = LinkState.disconnected;
-    if (power != ScooterPower.off) {
-      power = ScooterPower.off;
-      _token++;
-      _rideStart = null;
+  void watchNearby() {
+    _watch ??= Timer.periodic(const Duration(seconds: 18), (_) => unawaited(_autoConnect()));
+    unawaited(_autoConnect());
+  }
+
+  Future<void> _autoConnect() async {
+    if (link == LinkState.connecting || canStart) return;
+    _quiet = true;
+    try {
+      await connectScooter();
+    } finally {
+      _quiet = false;
     }
+  }
+
+  void _onBikeLink() {
+    if (_bike.isConnected) {
+      if (link != LinkState.connected) {
+        link = LinkState.connected;
+        notifyListeners();
+      }
+      return;
+    }
+    if (link != LinkState.connected) return;
+    final wasOpen = power == ScooterPower.running || power == ScooterPower.starting;
+    link = LinkState.disconnected;
+    if (wasOpen) {
+      leftOpen = true;
+      unawaited(rememberLeftOpen(true));
+      unawaited(_warnLeftOpen());
+    }
+    unawaited(captureSighting());
     notifyListeners();
+  }
+
+  Future<void> _warnLeftOpen() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await const MethodChannel('zontes_connect/battery').invokeMethod<void>('alert', {
+        'title': 'السكوتر لسه مفتوح',
+        'body': 'البلوتوث قطع وهو شغال. ارجع أو دوس قفل وخلاص.',
+      });
+    } catch (_) {}
   }
 
   Future<void> connectScooter() async {
@@ -158,12 +204,23 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await _bike.connect();
       link = LinkState.connected;
+      unawaited(captureSighting());
     } on BikeCommandException catch (error) {
-      lastError = error.code;
-      link = LinkState.error;
+      if (_quiet) {
+        lastError = null;
+        link = LinkState.disconnected;
+      } else {
+        lastError = error.code;
+        link = LinkState.error;
+      }
     } catch (_) {
-      lastError = 'noReply';
-      link = LinkState.error;
+      if (_quiet) {
+        lastError = null;
+        link = LinkState.disconnected;
+      } else {
+        lastError = 'noReply';
+        link = LinkState.error;
+      }
     }
     notifyListeners();
   }
@@ -215,6 +272,8 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
       if (token != _token) return;
       power = ScooterPower.running;
       link = LinkState.connected;
+      leftOpen = false;
+      unawaited(rememberLeftOpen(false));
       _rideStart = DateTime.now();
       notifyListeners();
       return;
@@ -240,7 +299,48 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
       await _saveRides();
     }
     parking = await rememberParking();
+    await _closed();
     notifyListeners();
+  }
+
+  Future<void> lockDown() async {
+    if (power == ScooterPower.starting || power == ScooterPower.stopping) return;
+    lastError = null;
+    if (!canStart) await connectScooter();
+    if (!canStart) return;
+    power = ScooterPower.stopping;
+    notifyListeners();
+    try {
+      await _bike.lock();
+      try {
+        await _bike.setAccentLight(0, 0, 0, 0);
+      } catch (_) {}
+    } on BikeCommandException catch (error) {
+      power = ScooterPower.running;
+      lastError = error.code;
+      notifyListeners();
+      return;
+    }
+    power = ScooterPower.off;
+    _rideStart = null;
+    parking = await rememberParking();
+    await _closed();
+    notifyListeners();
+  }
+
+  Future<void> captureSighting() async {
+    final spot = await rememberSighting();
+    if (spot == null) return;
+    lastSeen = spot;
+    notifyListeners();
+  }
+
+  Future<void> _closed() async {
+    leftOpen = false;
+    lastLock = DateTime.now();
+    await rememberLeftOpen(false);
+    await rememberLockedAt(lastLock!);
+    await captureSighting();
   }
 
   Future<void> toggleTile(String id) async {
@@ -284,7 +384,8 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
       if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
       if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) return;
       final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(timeLimit: Duration(seconds: 8)));
-      airTemp = await airTemperature(pos.latitude, pos.longitude);
+      leaveHint = await readLeaveHint(pos.latitude, pos.longitude);
+      airTemp = leaveHint?.temp?.toString() ?? await airTemperature(pos.latitude, pos.longitude);
       notifyListeners();
     } catch (_) {}
   }
@@ -317,6 +418,7 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _watch?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _bike.removeListener(_onBikeLink);
     super.dispose();
