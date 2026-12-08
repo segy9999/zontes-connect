@@ -33,7 +33,7 @@
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>بلوتوث السكوتر: تشغيل وإيقاف وفتح الشنطة والتانك وزمارة لقي السكوتر</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>المكان مطلوب عشان الآيفون يلاقي واي فاي شاشة السكوتر</string>
+	<string>المكان مطلوب عشان واي فاي شاشة السكوتر وخرائط أبل على العداد</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>واي فاي الشاشة: كار بلاي والخريطة وشكل العداد على شبكة السكوتر</string>
 	<key>NSAppTransportSecurity</key>

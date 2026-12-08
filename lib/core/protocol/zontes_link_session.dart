@@ -7,6 +7,7 @@ import 'package:wifi_iot/wifi_iot.dart';
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
 import 'package:zontes_connect/core/platform/carbit_capture.dart';
 import 'package:zontes_connect/core/platform/dash_lan.dart';
+import 'package:zontes_connect/core/platform/dash_meter.dart';
 import 'package:zontes_connect/core/platform/device_permissions.dart';
 import 'package:zontes_connect/core/protocol/carbit_frame.dart';
 import 'package:zontes_connect/core/protocol/carbit_phone.dart';
@@ -20,6 +21,9 @@ import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
 /// 3. الموبايل يفتح 10922 و10921 و10920 ثم 10923–10925 عشان الشاشة تتصل به.
 /// 4. الموبايل ينادي الشاشة على 10930 ويبعث إطار الترحيب ثم يقفل النداء.
 /// 5. لما الشاشة تبعت فحص الرقم على 10922، الرد هو نفس رد NConnect.
+/// جلسة واحدة للتطبيق. الخروج من صفحة الاتصال ما يقفلهاش.
+final zontesLink = ZontesLinkSession();
+
 class ZontesLinkSession {
   ZontesLinkSession();
 
@@ -33,13 +37,29 @@ class ZontesLinkSession {
   var _channel = '';
   var _videoIndexed = false;
   var _videoIndex = 0;
+  var _connecting = false;
+  LinkStep? lastStep;
 
   Stream<LinkStep> get steps => _steps.stream;
 
+  /// السوكيتات والمشفّر لسه شغالين.
+  bool get alive => !_closed && _servers.isNotEmpty;
+
   Future<void> connect(ZontesDashWifiCredentials creds) async {
+    if (_connecting) return;
+    _connecting = true;
+    _closed = false;
+    try {
+      await _connect(creds);
+    } finally {
+      _connecting = false;
+    }
+  }
+
+  Future<void> _connect(ZontesDashWifiCredentials creds) async {
     final allowed = await requestDevicePermissions();
-    if (!allowed) {
-      _emit(LinkPhase.failed, 'محتاج صلاحية البلوتوث والمكان والواي فاي');
+    if (!allowed || _closed) {
+      if (!_closed) _emit(LinkPhase.failed, 'محتاج صلاحية البلوتوث والمكان والواي فاي');
       return;
     }
     _emit(LinkPhase.checkSsid, 'شبكة الشاشة ${creds.ssid}');
@@ -47,10 +67,16 @@ class ZontesLinkSession {
     if (_closed) return;
 
     final phoneIp = await _phoneIp();
-    _emit(LinkPhase.scouting, 'فتح منافذ الشاشة زي NConnect');
-    final bound = await _listen(phoneIp);
-    if (!bound) {
-      _emit(LinkPhase.failed, 'الموبايل ما قدرش يفتح منفذ التحكم 10922');
+    if (_servers.isEmpty) {
+      _emit(LinkPhase.scouting, 'فتح منافذ الشاشة زي NConnect');
+      final bound = await _listen(phoneIp);
+      if (_closed) return;
+      if (!bound) {
+        _emit(LinkPhase.failed, 'الموبايل ما قدرش يفتح منفذ التحكم 10922');
+        return;
+      }
+    } else if (_dashCalled) {
+      _emit(LinkPhase.linked, 'الاتصال لسه شغّال');
       return;
     }
 
@@ -68,8 +94,8 @@ class ZontesLinkSession {
       if (answered) {
         _emit(LinkPhase.linked, 'الشاشة ردت على النداء. مستني تكمل الاتصال على 10922');
       }
-      if (!_dashCalled && !_closed) {
-        await Future<void>.delayed(const Duration(seconds: 3));
+      for (var tick = 0; tick < 30 && !_closed && !_dashCalled; tick++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
       }
     }
     if (!_closed && !_dashCalled) {
@@ -82,6 +108,11 @@ class ZontesLinkSession {
 
   Future<void> close() async {
     _closed = true;
+    _dashCalled = false;
+    _syncClock = false;
+    _channel = '';
+    _videoIndexed = false;
+    _videoIndex = 0;
     for (final socket in _open) {
       try {
         await socket.close();
@@ -96,6 +127,7 @@ class ZontesLinkSession {
     _servers.clear();
     await releaseDashLan();
     if (Platform.isIOS) await stopCarbitCapture();
+    await stopDashMeter();
     _emit(LinkPhase.idle, 'اتقفل');
   }
 
@@ -134,6 +166,11 @@ class ZontesLinkSession {
       }
       if (server == null) continue;
       _servers.add(server);
+      if (_closed) {
+        _servers.remove(server);
+        await server.close();
+        continue;
+      }
       if (port == carbitControlPort) control = true;
       server.listen((socket) {
         _prepare(socket);
@@ -222,6 +259,7 @@ class ZontesLinkSession {
 
   Future<void> _serveVideo(Socket socket, {required bool dataPort}) async {
     if (Platform.isIOS) {
+      await startDashMeter();
       await startCarbitCapture(800, 480);
       _emit(LinkPhase.linked, 'عداد الشاشة بيتحضّر');
     }
@@ -323,9 +361,9 @@ class ZontesLinkSession {
   }
 
   void _emit(LinkPhase phase, String message) {
-    if (!_steps.isClosed) {
-      _steps.add(LinkStep(phase, message));
-    }
+    final step = LinkStep(phase, message);
+    lastStep = step;
+    if (!_steps.isClosed) _steps.add(step);
   }
 }
 

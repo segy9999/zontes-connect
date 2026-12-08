@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:zontes_connect/core/platform/dash_meter.dart';
 import 'package:zontes_connect/core/platform/ride_place.dart';
 import 'package:zontes_connect/core/protocol/bike_control_client.dart';
 import 'package:zontes_connect/core/protocol/ble_bike_client.dart';
@@ -100,7 +102,7 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   static const _dashKey = 'zc_remote_dash';
-  static const _photoKey = 'zc_remote_photo';
+  static const _photoKey = dashPhotoKey;
   static const _scaleKey = 'zc_remote_scale';
   static const _ridesKey = 'zc_remote_rides';
   static const _tilesKey = 'zc_remote_tiles';
@@ -233,16 +235,39 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> setPhoto(String? path) async {
-    photoPath = path;
-    if (path != null) dash = DashStyle.photo;
+    String? stored = path;
+    if (path != null) {
+      try {
+        final dir = await getApplicationDocumentsDirectory();
+        final dest = File('${dir.path}/dash_bg_${DateTime.now().millisecondsSinceEpoch}.jpg');
+        if (File(path).absolute.path != dest.absolute.path) {
+          await File(path).copy(dest.path);
+        }
+        final previous = photoPath;
+        stored = dest.path;
+        if (previous != null && previous != stored && previous.contains('${dir.path}${Platform.pathSeparator}dash_bg_')) {
+          try {
+            await File(previous).delete();
+          } catch (_) {}
+        }
+      } catch (_) {
+        stored = path;
+      }
+    }
+    photoPath = stored;
+    if (stored != null) {
+      dash = DashStyle.photo;
+      await FileImage(File(stored)).evict();
+    }
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    if (path == null) {
+    if (stored == null) {
       await prefs.remove(_photoKey);
     } else {
-      await prefs.setString(_photoKey, path);
+      await prefs.setString(_photoKey, stored);
       await prefs.setString(_dashKey, DashStyle.photo.name);
     }
+    await setDashPhotoFile(stored);
   }
 
   Future<void> setScale(double value) async {

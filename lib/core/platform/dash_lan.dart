@@ -112,6 +112,34 @@ Future<String?> dashDvrPost(String host, String body) async {
   }
 }
 
+/// GET للفيديو أو الصورة. على iOS يمر من URLSession من غير بيانات الموبايل.
+Future<bool> downloadDashFile(String url, String dest) async {
+  if (Platform.isIOS) {
+    try {
+      final saved = await _channel.invokeMethod<String>('dvrDownload', {'url': url, 'path': dest});
+      return saved != null && await File(saved).exists();
+    } catch (_) {
+      return false;
+    }
+  }
+  final client = HttpClient();
+  try {
+    final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
+    final response = await request.close().timeout(const Duration(minutes: 3));
+    if (response.statusCode != 200) return false;
+    final file = File(dest);
+    await file.parent.create(recursive: true);
+    final sink = file.openWrite();
+    await response.pipe(sink);
+    await sink.close();
+    return true;
+  } catch (_) {
+    return false;
+  } finally {
+    client.close(force: true);
+  }
+}
+
 /// نفس فرع `C5006j91.m9468q` لما المسار من غير بوابة: آخر خانة من عنوان الواجهة تبقى 1.
 Future<String?> _interfaceGateway() async {
   try {

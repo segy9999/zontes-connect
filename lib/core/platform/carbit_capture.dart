@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
-/// على iOS: عداد مترسم داخل التطبيق ويتشفّر H.264 بـ VideoToolbox، مش تسجيل الشاشة.
+/// على iOS: عداد وسرعة GPS وخرائط أبل، متشفّرة H.264. مش تسجيل الشاشة ومش خرائط جوجل.
 const _channel = MethodChannel('zontes_connect/capture');
 
 Future<bool> prepareCarbitCapture() async {
@@ -43,5 +43,25 @@ Future<void> stopCarbitCapture() async {
   if (!Platform.isIOS) return;
   try {
     await _channel.invokeMethod<void>('stop');
+  } catch (_) {}
+}
+
+/// السرعة بالكيلومتر، صورة خلف العداد، ومكان الخريطة. السرعة 0 من غير إشارة GPS.
+Future<void> setCarbitMeter({
+  required int speedKmh,
+  String? backgroundPath,
+  double? latitude,
+  double? longitude,
+  String layout = 'split',
+}) async {
+  if (!Platform.isIOS) return;
+  try {
+    await _channel.invokeMethod<void>('meter', {
+      'speedKmh': speedKmh,
+      'backgroundPath': backgroundPath,
+      'latitude': latitude,
+      'longitude': longitude,
+      'layout': layout == 'map' ? 'map' : 'split',
+    });
   } catch (_) {}
 }

@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:zontes_connect/core/platform/dash_meter.dart';
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
 import 'package:zontes_connect/core/protocol/zontes_identity.dart';
 import 'package:zontes_connect/core/protocol/zontes_link_session.dart';
@@ -12,6 +15,7 @@ import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/scan/qr_scan_screen.dart';
+import 'package:zontes_connect/services/scooter_remote.dart';
 
 Future<void> openIosWifiSettings() async {
   for (final raw in ['App-Prefs:WIFI', 'App-Prefs:root=WIFI', 'prefs:root=WIFI']) {
@@ -30,16 +34,32 @@ class RideConnectScreen extends StatefulWidget {
 }
 
 class _RideConnectScreenState extends State<RideConnectScreen> {
-  final _link = ZontesLinkSession();
   final _parser = WifiQrParser();
+  StreamSubscription<LinkStep>? _steps;
   LinkStep? _step;
   var _busy = false;
+  var _layout = 'split';
   String? _ssid;
 
   @override
   void initState() {
     super.initState();
+    _step = zontesLink.lastStep;
+    _steps = zontesLink.steps.listen((step) {
+      if (mounted) setState(() => _step = step);
+    });
     _loadSaved();
+    unawaited(_loadLayout());
+  }
+
+  Future<void> _loadLayout() async {
+    final saved = await loadDashLayout();
+    if (mounted) setState(() => _layout = saved);
+  }
+
+  Future<void> _setLayout(String layout) async {
+    setState(() => _layout = layout);
+    await setDashLayout(layout);
   }
 
   Future<void> _loadSaved() async {
@@ -50,8 +70,22 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
 
   @override
   void dispose() {
-    _link.close();
+    _steps?.cancel();
     super.dispose();
+  }
+
+  Future<void> _pickDashPhoto() async {
+    final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1920, imageQuality: 85);
+    if (file == null || !mounted) return;
+    await RemoteScope.of(context).setPhoto(file.path);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ZcLang.of(context).t('ridePhotoSet'))));
+  }
+
+  Future<void> _disconnect() async {
+    setState(() => _busy = true);
+    await zontesLink.close();
+    if (mounted) setState(() => _busy = false);
   }
 
   Future<void> _connectSaved() async {
@@ -113,13 +147,9 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
       _busy = true;
       _ssid = creds.ssid;
     });
-    final sub = _link.steps.listen((step) {
-      if (mounted) setState(() => _step = step);
-    });
     try {
-      await _link.connect(creds);
+      await zontesLink.connect(creds);
     } finally {
-      await sub.cancel();
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -127,9 +157,11 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
   @override
   Widget build(BuildContext context) {
     final lang = ZcLang.of(context);
+    final remote = RemoteScope.of(context);
+    final photo = remote.photoPath;
     return Scaffold(
       appBar: AppBar(title: Text(lang.t('rideTitle'))),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -148,6 +180,8 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
               const SizedBox(height: 10),
               Text(_step!.message, style: const TextStyle(color: ZcColors.sub)),
             ],
+            const SizedBox(height: 8),
+            Text(lang.t('rideStay'), style: const TextStyle(color: ZcColors.sub, height: 1.35)),
             const SizedBox(height: 18),
             FilledButton.icon(
               onPressed: _busy ? null : (_ssid == null ? _scanAndConnect : _connectSaved),
@@ -180,9 +214,47 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
               },
               child: Text(lang.t('copyPass')),
             ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: _layoutButton(lang.t('dashSplit'), 'split')),
+                const SizedBox(width: 8),
+                Expanded(child: _layoutButton(lang.t('dashMapOnly'), 'map')),
+              ],
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _pickDashPhoto,
+              icon: const Icon(Icons.photo_outlined),
+              label: Text(lang.t('ridePhoto')),
+            ),
+            if (photo != null && File(photo).existsSync()) ...[
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(height: 96, width: double.infinity, child: Image.file(File(photo), fit: BoxFit.cover)),
+              ),
+            ],
+            if (zontesLink.alive) ...[
+              const SizedBox(height: 8),
+              TextButton(onPressed: _busy ? null : _disconnect, child: Text(lang.t('rideDisconnect'))),
+            ],
           ],
         ),
       ),
+    );
+  }
+
+  Widget _layoutButton(String label, String value) {
+    final selected = _layout == value;
+    return OutlinedButton(
+      onPressed: () => _setLayout(value),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: selected ? Colors.black : Colors.white,
+        backgroundColor: selected ? ZcColors.cyan : Colors.transparent,
+        side: BorderSide(color: selected ? ZcColors.cyan : ZcColors.line),
+      ),
+      child: Text(label),
     );
   }
 }

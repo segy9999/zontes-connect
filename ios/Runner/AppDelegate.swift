@@ -31,6 +31,14 @@ import UIKit
           return
         }
         DashRoute.dvrPost(host: host, body: body, result: result)
+      case "dvrDownload":
+        guard let args = call.arguments as? [String: Any],
+              let url = args["url"] as? String,
+              let path = args["path"] as? String else {
+          result(nil)
+          return
+        }
+        DashRoute.dvrDownload(urlString: url, dest: path, result: result)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -60,6 +68,22 @@ import UIKit
         result(nil)
       case "stop":
         CarbitH264Capture.shared.stop()
+        result(nil)
+      case "meter":
+        let args = call.arguments as? [String: Any]
+        let speed = (args?["speedKmh"] as? NSNumber)?.intValue ?? 0
+        let path = args?["backgroundPath"] as? String
+        let latitude = args?["latitude"] as? NSNumber
+        let longitude = args?["longitude"] as? NSNumber
+        let mapOnly = (args?["layout"] as? String) == "map"
+        CarbitH264Capture.shared.setMeter(
+          speedKmh: speed,
+          backgroundPath: path,
+          latitude: latitude?.doubleValue ?? 0,
+          longitude: longitude?.doubleValue ?? 0,
+          hasCoord: latitude != nil && longitude != nil,
+          mapOnly: mapOnly
+        )
         result(nil)
       default:
         result(FlutterMethodNotImplemented)
@@ -196,6 +220,46 @@ enum DashRoute {
         return
       }
       DispatchQueue.main.async { result(text) }
+    }.resume()
+  }
+
+  static func dvrDownload(urlString: String, dest: String, result: @escaping FlutterResult) {
+    guard let url = URL(string: urlString),
+          let host = url.host,
+          url.scheme == "http" || url.scheme == "https",
+          prefixes.contains(where: { host.hasPrefix($0) }) else {
+      result(nil)
+      return
+    }
+    let config = URLSessionConfiguration.ephemeral
+    config.allowsCellularAccess = false
+    config.waitsForConnectivity = true
+    config.timeoutIntervalForRequest = 30
+    config.timeoutIntervalForResource = 180
+    let session = URLSession(configuration: config)
+    session.downloadTask(with: url) { temp, response, error in
+      defer { session.finishTasksAndInvalidate() }
+      guard error == nil,
+            let http = response as? HTTPURLResponse,
+            (200...299).contains(http.statusCode),
+            let temp else {
+        DispatchQueue.main.async { result(nil) }
+        return
+      }
+      let destURL = URL(fileURLWithPath: dest)
+      do {
+        try FileManager.default.createDirectory(
+          at: destURL.deletingLastPathComponent(),
+          withIntermediateDirectories: true
+        )
+        if FileManager.default.fileExists(atPath: dest) {
+          try FileManager.default.removeItem(at: destURL)
+        }
+        try FileManager.default.moveItem(at: temp, to: destURL)
+        DispatchQueue.main.async { result(dest) }
+      } catch {
+        DispatchQueue.main.async { result(nil) }
+      }
     }.resume()
   }
 

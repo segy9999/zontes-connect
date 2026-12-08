@@ -185,10 +185,18 @@ String? clipDay(String name) {
   return '${match[1]}-${match[2]}-${match[3]}';
 }
 
+/// Absolute camera URLs stay as they are. A path is joined to [base] once.
+/// A value that already contains `http://host:port` is not prefixed again.
 String dvrAbs(String raw, String base) {
-  final value = raw.trim();
+  var value = raw.trim();
   if (value.isEmpty) return '';
-  if (value.startsWith('http://') || value.startsWith('https://')) return value;
-  if (value.startsWith('/')) return '$base$value';
-  return '$base/$value';
+  final marks = RegExp(r'https?://').allMatches(value).toList();
+  if (marks.isNotEmpty) return value.substring(marks.last.start);
+  if (value.startsWith('//')) return 'http:$value';
+  if (RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:/|$)').hasMatch(value)) {
+    return 'http://$value';
+  }
+  final root = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
+  if (value.startsWith('/')) return '$root$value';
+  return '$root/$value';
 }

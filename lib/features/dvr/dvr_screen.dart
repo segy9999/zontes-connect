@@ -3,12 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/protocol/ble_bike_client.dart';
 import 'package:zontes_connect/core/platform/dash_lan.dart';
 import 'package:zontes_connect/core/protocol/dash_dvr.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
+import 'package:zontes_connect/features/dvr/dvr_player.dart';
 
 class DvrScreen extends StatefulWidget {
   const DvrScreen({super.key});
@@ -178,17 +178,8 @@ class _DvrScreenState extends State<DvrScreen> {
       await folder.create(recursive: true);
       final safe = clip.name.replaceAll(RegExp(r'[^0-9A-Za-z_.-]'), '_');
       final file = File('${folder.path}/${_camera}_${_date ?? ''}_$safe');
-      final client = HttpClient();
-      try {
-        final request = await client.getUrl(Uri.parse(clip.playUrl));
-        final response = await request.close();
-        if (response.statusCode != 200) throw DashDvrException('dvrOffline');
-        final sink = file.openWrite();
-        await response.pipe(sink);
-        await sink.close();
-      } finally {
-        client.close(force: true);
-      }
+      final saved = await downloadDashFile(clip.playUrl, file.path);
+      if (!saved) throw DashDvrException('dvrOffline');
       if (!mounted) return;
       messenger.showSnackBar(SnackBar(content: Text(lang.t('dvrSaved'))));
     } catch (_) {
@@ -296,7 +287,9 @@ class _DvrScreenState extends State<DvrScreen> {
               leading: const Icon(Icons.play_circle_fill_rounded, color: ZcColors.cyan),
               title: Text(clip.name, style: const TextStyle(color: Colors.white)),
               subtitle: Text(_saving == clip.playUrl ? lang.t('dvrSaving') : lang.t('dvrSave'), style: const TextStyle(color: ZcColors.sub)),
-              onTap: () => launchUrl(Uri.parse(clip.playUrl), mode: LaunchMode.externalApplication),
+              onTap: () {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => DvrPlayerPage(clip: clip)));
+              },
               trailing: IconButton(
                 onPressed: _saving == null ? () => _save(clip) : null,
                 icon: const Icon(Icons.download_rounded, color: ZcColors.gold),
