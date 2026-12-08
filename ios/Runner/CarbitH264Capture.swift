@@ -124,15 +124,14 @@ final class CarbitH264Capture: NSObject {
     )
     guard status == noErr, let newSession else { return }
     session = newSession
-    let bitrate = 3_000_000
     VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
     VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
     VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_Baseline_AutoLevel)
     VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_H264EntropyMode, value: kVTH264EntropyMode_CAVLC)
-    VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_AverageBitRate, value: bitrate as CFNumber)
-    VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: fps as CFNumber)
-    VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: fps as CFNumber)
-    VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: 1.0 as CFNumber)
+    VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_AverageBitRate, value: 3_000_000 as CFNumber)
+    VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: 20 as CFNumber)
+    VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: 20 as CFNumber)
+    VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: 1 as CFNumber)
     VTCompressionSessionPrepareToEncodeFrames(newSession)
     frameIndex = 0
   }
@@ -306,7 +305,7 @@ final class CarbitH264Capture: NSObject {
       control2: CGPoint(x: panel.minX + panel.width * 0.08, y: panel.minY + panel.height * 0.62)
     )
     context.strokePath()
-    context.setLineDash(phase: 0, lengths: [])
+    context.setLineDash(phase: 0, lengths: [] as [CGFloat])
 
     context.setStrokeColor(road)
     context.setLineWidth(max(4, h * 0.014))

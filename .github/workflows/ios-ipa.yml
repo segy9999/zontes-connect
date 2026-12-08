@@ -24,7 +24,20 @@ jobs:
           grep -q "IPHONEOS_DEPLOYMENT_TARGET = 15.5;" ios/Runner.xcodeproj/project.pbxproj
           grep -q "<string>15.5</string>" ios/Flutter/AppFrameworkInfo.plist
 
-      - run: flutter build ios --release --no-codesign
+      - name: Build unsigned iOS
+        run: |
+          set +e
+          flutter build ios --release --no-codesign -v > flutter-ios.log 2>&1
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "---- compiler errors ----"
+            grep -E "error:" flutter-ios.log | head -n 80 || true
+            echo "---- log tail ----"
+            tail -n 120 flutter-ios.log
+            exit "$code"
+          fi
+          grep -E "Built build/ios" flutter-ios.log || true
 
       - name: Pack unsigned IPA
         run: |
