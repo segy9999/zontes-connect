@@ -1,0 +1,61 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+/// إطار Carbit كما يبنيه NConnect 0.14.10 في `Wk1.m6431C` و `C0429Go.m2028i`.
+/// أربعة أعداد little-endian: الأمر، الطول الكلي، الأمر XOR الطول، ثم صفر، ثم الحمولة.
+const carbitHelloCmd = 1879048208;
+const carbitSnCmd = 66528;
+const carbitSnResultCmd = 131520;
+const carbitCarDataCmd = 131072;
+const carbitNetCmd = 67408;
+
+/// الاسم المثبّت داخل `C0051Ao`، وليس اسم تطبيقنا.
+const carbitPackage = 'com.cfmoto.cfmotointernational';
+
+/// `C0429Go.start`: 10922 تحكم، 10921 أمر الصورة، 10920 بيانات الصورة، ثم 10923–10925.
+const carbitListenPorts = <int>[10922, 10921, 10920, 10923, 10924, 10925];
+const carbitControlPort = 10922;
+
+String carbitHelloJson() => '{"phoneType":"Android","packageName":"$carbitPackage"}';
+
+String carbitEscape(String value) => value.replaceAll('\\', r'\\').replaceAll('"', r'\"');
+
+String carbitSnJson(String id, String clientSet) =>
+    '{"isOk":true,"errCode":0,"errMsg":"","id":"${carbitEscape(id)}","client_set":"${carbitEscape(clientSet)}"}';
+
+Uint8List carbitFrame(int cmd, List<int> payload) {
+  final length = payload.length + 16;
+  final data = Uint8List(length);
+  final view = ByteData.sublistView(data);
+  view.setUint32(0, cmd, Endian.little);
+  view.setUint32(4, length, Endian.little);
+  view.setUint32(8, (cmd ^ length) & 0xFFFFFFFF, Endian.little);
+  view.setUint32(12, 0, Endian.little);
+  data.setRange(16, length, payload);
+  return data;
+}
+
+class CarbitFrame {
+  const CarbitFrame(this.cmd, this.body);
+
+  final int cmd;
+  final Uint8List body;
+
+  String get text => utf8.decode(body, allowMalformed: true);
+}
+
+CarbitFrame? carbitParse(Uint8List header, Uint8List body) {
+  if (header.length != 16) return null;
+  final view = ByteData.sublistView(header);
+  final cmd = view.getUint32(0, Endian.little);
+  final length = view.getUint32(4, Endian.little);
+  final check = view.getUint32(8, Endian.little);
+  if (length < 16 || body.length != length - 16) return null;
+  if (check != ((cmd ^ length) & 0xFFFFFFFF)) return null;
+  return CarbitFrame(cmd, body);
+}
+
+String? carbitJsonField(String json, String key) {
+  final match = RegExp('"$key"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"').firstMatch(json);
+  return match?.group(1)?.replaceAll(r'\"', '"').replaceAll(r'\\', r'\');
+}

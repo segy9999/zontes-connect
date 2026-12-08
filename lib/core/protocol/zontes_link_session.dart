@@ -1,22 +1,29 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:wifi_iot/wifi_iot.dart';
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
 import 'package:zontes_connect/core/platform/device_permissions.dart';
+import 'package:zontes_connect/core/protocol/carbit_frame.dart';
 import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
 
-/// نفس ترتيب NConnect 0.14.3 للوصول لشاشة Zontes (من سلاسل `classes.dex`):
+/// ترتيب NConnect 0.14.10 في `C0429Go.start` و `C0303Eo`:
 ///
-/// 1. اسم الشبكة والباسورد من QR الشاشة الرئيسية (رابط Carbit أو WIFI:)
-/// 2. ادخل الـ Wi‑Fi (مش Wi‑Fi Direct / مش المنفذ 10711)
-/// 3. كار بلاي بيبدأ من شاشة السكوتر بعد دخول الواي فاي. التطبيق مش بيجرب قائمة بورتات.
+/// 1. اسم الشبكة والباسورد من QR الشاشة (رابط Carbit، action بدون Wi-Fi Direct).
+/// 2. ادخل واي فاي الشاشة. مش Wi-Fi Direct ومش المنفذ 10711.
+/// 3. الموبايل يفتح 10922 و10921 و10920 ثم 10923–10925 عشان الشاشة تتصل به.
+/// 4. الموبايل ينادي الشاشة على 10930 ويبعث إطار الترحيب ثم يقفل النداء.
+/// 5. لما الشاشة تبعت فحص الرقم على 10922، الرد هو نفس رد NConnect.
 class ZontesLinkSession {
   ZontesLinkSession();
 
   final _steps = StreamController<LinkStep>.broadcast();
-  Socket? _mirror;
-  Timer? _beat;
+  final _servers = <ServerSocket>[];
+  final _open = <Socket>[];
+  var _closed = false;
+  var _dashCalled = false;
 
   Stream<LinkStep> get steps => _steps.stream;
 
@@ -27,125 +34,237 @@ class ZontesLinkSession {
       return;
     }
     _emit(LinkPhase.checkSsid, 'شبكة الشاشة ${creds.ssid}');
+    await _join(creds);
+    if (_closed) return;
 
-    if (Platform.isIOS) {
-      _emit(LinkPhase.waitingDash, 'carplayReady');
+    final phoneIp = await _phoneIp();
+    _emit(LinkPhase.scouting, 'فتح منافذ الشاشة زي NConnect');
+    final bound = await _listen(phoneIp);
+    if (!bound) {
+      _emit(LinkPhase.failed, 'الموبايل ما قدرش يفتح منفذ التحكم 10922');
       return;
-    } else {
-      _emit(LinkPhase.joiningWifi, 'دخول ${creds.ssid}');
-      try {
-        final joined = await WiFiForIoTPlugin.connect(
-          creds.ssid,
-          password: creds.password,
-          security: NetworkSecurity.WPA,
-          joinOnce: false,
-          withInternet: false,
-        );
-        if (joined != true) {
-          _emit(LinkPhase.failed, 'الموبايل رفض شبكة الشاشة');
-          return;
+    }
+
+    final hosts = _hosts(await _currentGateway());
+    _emit(LinkPhase.waitingAck, 'بنادي الشاشة على منفذ ${NConnectZontesConstants.carbitMirrorPort}');
+    for (var attempt = 0; attempt < 12 && !_closed && !_dashCalled; attempt++) {
+      for (final host in hosts) {
+        if (_closed || _dashCalled) return;
+        final answered = await _hello(host);
+        if (answered) {
+          _emit(LinkPhase.linked, 'الشاشة ردت على النداء. مستني تكمل الاتصال على 10922');
         }
-        await WiFiForIoTPlugin.forceWifiUsage(true);
-      } catch (e) {
-        _emit(LinkPhase.failed, 'أندرويد رفض دخول شبكة الشاشة. ($e)');
-        return;
       }
+      if (!_dashCalled && !_closed) {
+        await Future<void>.delayed(const Duration(seconds: 3));
+      }
+    }
+    if (!_closed && !_dashCalled) {
       _emit(
         LinkPhase.waitingDash,
-        'انتظار تشغيل واي فاي الشاشة (حتى ${NConnectZontesConstants.dashWifiBootDelay.inSeconds} ث)',
+        'المنافذ مفتوحة والنداء اتبعت. الشاشة لسه ما ردتش. استنى دقيقة بعد فتح السكوتر وسيّب الـ 5G شغّال، وبعدين اضغط اتصل تاني.',
       );
-      await Future<void>.delayed(NConnectZontesConstants.dashWifiBootDelay);
     }
-
-    final gateway = await _currentGateway();
-    if (gateway == null) {
-      _emit(LinkPhase.waitingDash, 'carplayReady');
-      return;
-    }
-    _emit(LinkPhase.scouting, 'carplayReady');
-
-    Socket? socket;
-    try {
-      socket = await Socket.connect(
-        gateway,
-        NConnectZontesConstants.carbitMirrorPort,
-        timeout: const Duration(milliseconds: 1200),
-      );
-    } catch (_) {
-      _emit(LinkPhase.waitingDash, 'carplayReady');
-      return;
-    }
-
-    _mirror = socket;
-    _emit(LinkPhase.waitingAck, 'متصل بـ $gateway:10930 — انتظار رد الشاشة');
-
-    final ack = await _readAck(socket);
-    if (ack.isEmpty) {
-      _emit(
-        LinkPhase.waitingAck,
-        'السوكت مفتوح ومفيش ACK لسه. NConnect بيفشل الخطوة دي بعد 6 ث لو الشاشة ما ردتش.',
-      );
-    } else {
-      _emit(LinkPhase.linked, 'الشاشة ردت ${ack.length} بايت من $gateway:10930');
-    }
-
-    _beat?.cancel();
-    _beat = Timer.periodic(const Duration(seconds: 1), (_) {
-      // carbit-beat: نبضة الإبقاء. البايتات بتيجي من الـ ACK الفعلي، مش هنبعّت تخمين.
-    });
   }
 
   Future<void> close() async {
-    _beat?.cancel();
-    await _mirror?.close();
-    _mirror = null;
+    _closed = true;
+    for (final socket in _open) {
+      try {
+        await socket.close();
+      } catch (_) {}
+    }
+    _open.clear();
+    for (final server in _servers) {
+      try {
+        await server.close();
+      } catch (_) {}
+    }
+    _servers.clear();
     _emit(LinkPhase.idle, 'اتقفل');
   }
 
-  Future<String?> _currentGateway() async {
+  Future<void> _join(ZontesDashWifiCredentials creds) async {
+    if (!Platform.isAndroid) {
+      _emit(LinkPhase.joiningWifi, 'اتأكد إن الآيفون داخل شبكة ${creds.ssid}، والباسورد ${creds.password}');
+      return;
+    }
+    _emit(LinkPhase.joiningWifi, 'دخول ${creds.ssid}');
     try {
-      return _gatewayFrom(await WiFiForIoTPlugin.getIP());
+      await WiFiForIoTPlugin.connect(
+        creds.ssid,
+        password: creds.password,
+        security: NetworkSecurity.WPA,
+        joinOnce: false,
+        withInternet: false,
+      );
+      await WiFiForIoTPlugin.forceWifiUsage(true);
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(seconds: 2));
+  }
+
+  Future<bool> _listen(String? phoneIp) async {
+    final address = phoneIp == null ? InternetAddress.anyIPv4 : InternetAddress(phoneIp);
+    var control = false;
+    for (final port in carbitListenPorts) {
+      ServerSocket? server;
+      try {
+        server = await ServerSocket.bind(address, port, shared: true);
+      } catch (_) {
+        try {
+          server = await ServerSocket.bind(InternetAddress.anyIPv4, port, shared: true);
+        } catch (_) {
+          server = null;
+        }
+      }
+      if (server == null) continue;
+      _servers.add(server);
+      if (port == carbitControlPort) control = true;
+      server.listen((socket) {
+        _open.add(socket);
+        _dashCalled = true;
+        _emit(LinkPhase.linked, 'الشاشة اتصلت بالموبايل على المنفذ $port');
+        if (port == carbitControlPort) {
+          unawaited(_serveControl(socket));
+        }
+      });
+    }
+    return control;
+  }
+
+  Future<bool> _hello(String host) async {
+    Socket? socket;
+    try {
+      socket = await Socket.connect(host, NConnectZontesConstants.carbitMirrorPort, timeout: const Duration(milliseconds: 2500));
+      _open.add(socket);
+      socket.add(carbitFrame(carbitHelloCmd, utf8.encode(carbitHelloJson())));
+      await socket.flush();
+      final reader = _FrameReader(socket);
+      final reply = await reader.next().timeout(const Duration(seconds: 3));
+      final status = reply == null ? null : carbitJsonField(reply.text, 'status');
+      if (status == 'false') {
+        _emit(LinkPhase.failed, 'الشاشة رفضت الاتصال. اقفل تطبيق Zontes Smart وجرب تاني.');
+      }
+      return reply != null;
     } catch (_) {
-      return null;
+      return false;
+    } finally {
+      if (socket != null) {
+        _open.remove(socket);
+        try {
+          await socket.close();
+        } catch (_) {}
+      }
     }
   }
 
-  String? _gatewayFrom(String? ip) {
-    if (ip == null) return null;
-    final parts = ip.split('.');
-    if (parts.length != 4) return null;
-    return '${parts[0]}.${parts[1]}.${parts[2]}.1';
+  Future<void> _serveControl(Socket socket) async {
+    final reader = _FrameReader(socket);
+    try {
+      while (!_closed) {
+        final frame = await reader.next();
+        if (frame == null) return;
+        if (frame.cmd == carbitSnCmd) {
+          socket.add(carbitFrame(frame.cmd + 1, const []));
+          final id = carbitJsonField(frame.text, 'sn') ?? '';
+          final client = carbitJsonField(frame.text, 'client_set') ?? 'easy_conn';
+          socket.add(carbitFrame(carbitSnResultCmd, utf8.encode(carbitSnJson(id, client))));
+          await socket.flush();
+          _emit(LinkPhase.linked, 'الشاشة قبلت الرقم. الاتصال شغّال.');
+        } else if (frame.cmd == carbitNetCmd) {
+          socket.add(carbitFrame(frame.cmd + 1, utf8.encode('{"status":0}')));
+          await socket.flush();
+        } else if (frame.cmd == carbitCarDataCmd || frame.cmd == 66464 || frame.cmd == 66720 || frame.cmd == 66608) {
+          socket.add(carbitFrame(frame.cmd + 1, const []));
+          await socket.flush();
+        }
+      }
+    } catch (_) {}
   }
 
-  Future<List<int>> _readAck(Socket socket) async {
-    final completer = Completer<List<int>>();
-    final bytes = <int>[];
-    late final StreamSubscription<List<int>> sub;
-    sub = socket.listen(
-      (chunk) {
-        bytes.addAll(chunk);
-        if (!completer.isCompleted) completer.complete(List<int>.from(bytes));
-      },
-      onError: (Object _) {
-        if (!completer.isCompleted) completer.complete(bytes);
-      },
-      onDone: () {
-        if (!completer.isCompleted) completer.complete(bytes);
-      },
-      cancelOnError: true,
-    );
-    final result = await completer.future.timeout(
-      const Duration(seconds: 6),
-      onTimeout: () => bytes,
-    );
-    await sub.cancel();
-    return result;
+  List<String> _hosts(String? gateway) {
+    final hosts = <String>[];
+    if (gateway != null) hosts.add(gateway);
+    if (!hosts.contains(NConnectZontesConstants.dvrHost)) hosts.add(NConnectZontesConstants.dvrHost);
+    return hosts;
+  }
+
+  Future<String?> _phoneIp() async {
+    try {
+      final ip = await WiFiForIoTPlugin.getIP();
+      final parts = ip?.split('.') ?? const <String>[];
+      if (parts.length == 4 && parts.every((part) => int.tryParse(part) != null)) return ip;
+    } catch (_) {}
+    return null;
+  }
+
+  Future<String?> _currentGateway() async {
+    final ip = await _phoneIp();
+    if (ip == null) return null;
+    final parts = ip.split('.');
+    return '${parts[0]}.${parts[1]}.${parts[2]}.1';
   }
 
   void _emit(LinkPhase phase, String message) {
     if (!_steps.isClosed) {
       _steps.add(LinkStep(phase, message));
     }
+  }
+}
+
+class _FrameReader {
+  _FrameReader(Socket socket) {
+    socket.listen(
+      (chunk) {
+        _buf.addAll(chunk);
+        _wake();
+      },
+      onError: (Object _) {
+        _done = true;
+        _wake();
+      },
+      onDone: () {
+        _done = true;
+        _wake();
+      },
+      cancelOnError: true,
+    );
+  }
+
+  final _buf = <int>[];
+  var _done = false;
+  Completer<void>? _wait;
+
+  Future<CarbitFrame?> next() async {
+    final header = await _take(16);
+    if (header == null) return null;
+    final length = ByteData.sublistView(header).getUint32(4, Endian.little);
+    if (length < 16 || length > 4194304) return null;
+    final body = await _take(length - 16);
+    if (body == null) return null;
+    return carbitParse(header, body);
+  }
+
+  Future<Uint8List?> _take(int count) async {
+    while (_buf.length < count && !_done) {
+      final wait = _wait ??= Completer<void>();
+      try {
+        await wait.future.timeout(const Duration(seconds: 20));
+      } catch (_) {
+        if (identical(_wait, wait)) _wait = null;
+        break;
+      }
+    }
+    if (_buf.length < count) return null;
+    final out = Uint8List.fromList(_buf.sublist(0, count));
+    _buf.removeRange(0, count);
+    return out;
+  }
+
+  void _wake() {
+    final wait = _wait;
+    _wait = null;
+    if (wait != null && !wait.isCompleted) wait.complete();
   }
 }
 
