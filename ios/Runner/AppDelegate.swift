@@ -55,6 +55,9 @@ import UIKit
         } else {
           result(nil)
         }
+      case "sync":
+        CarbitH264Capture.shared.requestSync()
+        result(nil)
       case "stop":
         CarbitH264Capture.shared.stop()
         result(nil)

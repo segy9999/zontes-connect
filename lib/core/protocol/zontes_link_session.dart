@@ -236,7 +236,7 @@ class ZontesLinkSession {
             _emit(LinkPhase.linked, 'الشاشة طلبت إطار صورة؛ الترميز متاح على الآيفون فقط.');
             continue;
           }
-          final frame = await _nextFrame();
+          final frame = await _nextFrame(socket);
           if (frame == null) {
             _emit(LinkPhase.linked, 'الشاشة طلبت صورة ولسه الإطار مش جاهز');
             continue;
@@ -256,6 +256,7 @@ class ZontesLinkSession {
           }
           _emit(LinkPhase.linked, 'الشاشة طلبت صورة ${answer.width}×${answer.height}');
         } else if (command.cmd == 112) {
+          if (Platform.isIOS) await syncCarbitCapture();
           _emit(LinkPhase.linked, 'الشاشة طلبت بدء الصورة');
         }
       }
@@ -266,12 +267,22 @@ class ZontesLinkSession {
     socket.add(carbitFrame(cmd + 1, const []));
   }
 
-  Future<Uint8List?> _nextFrame() async {
-    final deadline = DateTime.now().add(const Duration(seconds: 8));
-    while (!_closed && DateTime.now().isBefore(deadline)) {
-      final frame = await pollCarbitFrame();
+  Future<Uint8List?> _nextFrame(Socket socket) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 6));
+    var open = true;
+    unawaited(socket.done.then((_) {
+      open = false;
+    }, onError: (Object _, StackTrace _) {
+      open = false;
+    }));
+    while (!_closed && open && DateTime.now().isBefore(deadline)) {
+      final frame = await pollCarbitFrame(timeoutMs: 250);
       if (frame != null && frame.isNotEmpty) return frame;
-      await Future<void>.delayed(const Duration(milliseconds: 40));
+      final left = deadline.difference(DateTime.now());
+      if (left <= Duration.zero || !open || _closed) break;
+      await Future<void>.delayed(
+        left < const Duration(milliseconds: 250) ? left : const Duration(milliseconds: 250),
+      );
     }
     return null;
   }

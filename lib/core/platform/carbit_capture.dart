@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
-/// على iOS: نفس دور `C3548zp.m12977b` / `mo443n` — إطارات H.264 من ReplayKit.
+/// على iOS: عداد مترسم داخل التطبيق ويتشفّر H.264 بـ VideoToolbox، مش تسجيل الشاشة.
 const _channel = MethodChannel('zontes_connect/capture');
 
 Future<bool> prepareCarbitCapture() async {
@@ -30,6 +30,13 @@ Future<Uint8List?> pollCarbitFrame({int timeoutMs = 250}) async {
   } catch (_) {
     return null;
   }
+}
+
+Future<void> syncCarbitCapture() async {
+  if (!Platform.isIOS) return;
+  try {
+    await _channel.invokeMethod<void>('sync');
+  } catch (_) {}
 }
 
 Future<void> stopCarbitCapture() async {
