@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:zontes_connect/core/platform/ride_place.dart';
@@ -69,13 +71,23 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) unawaited(_readPhoneBattery());
   }
 
+  Future<void> refreshBattery() => _readPhoneBattery();
+
   Future<void> _readPhoneBattery() async {
     try {
-      final level = await Battery().batteryLevel;
-      if (level == phoneBattery) return;
+      final level = await _phoneLevel();
+      if (level == null || level < 0 || level > 100 || level == phoneBattery) return;
       phoneBattery = level;
       notifyListeners();
     } catch (_) {}
+  }
+
+  Future<int?> _phoneLevel() async {
+    if (Platform.isAndroid) {
+      final sticky = await const MethodChannel('zontes_connect/battery').invokeMethod<int>('level');
+      if (sticky != null && sticky >= 0) return sticky;
+    }
+    return Battery().batteryLevel;
   }
 
   static const _dashKey = 'zc_remote_dash';

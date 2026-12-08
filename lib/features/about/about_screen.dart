@@ -63,6 +63,18 @@ class AboutScreen extends StatelessWidget {
                 ),
                 child: const Text('ZONTES  E368', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
               ),
+              const SizedBox(height: 16),
+              Text(
+                lang.t('aboutAuthor'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: ZcColors.gold,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.3,
+                  shadows: [Shadow(color: ZcColors.gold.withValues(alpha: 0.55), blurRadius: 12)],
+                ),
+              ),
             ],
           ),
         ),

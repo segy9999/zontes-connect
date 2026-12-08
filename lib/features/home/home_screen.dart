@@ -43,13 +43,15 @@ class HomeScreen extends StatelessWidget {
       builder: (context, _) {
         return Stack(
           children: [
-            const Positioned.fill(child: CustomPaint(painter: _StagePainter())),
+            const Positioned.fill(
+              child: Image(image: AssetImage(ZcPhotos.stage), fit: BoxFit.cover),
+            ),
             ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
           children: [
             _Header(link: remote.link, onBluetooth: remote.connectScooter),
             const SizedBox(height: 12),
-            const _Hero(),
+            _Hero(),
             Center(
               child: PowerButton(
                 power: remote.power,
@@ -187,57 +189,6 @@ class HomeScreen extends StatelessWidget {
       },
     );
   }
-}
-
-class _StagePainter extends CustomPainter {
-  const _StagePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF3D92FF), Color(0xFF1A62EA), Color(0xFF0C3C9E), Color(0xFF071428)],
-          stops: [0, 0.22, 0.52, 1],
-        ).createShader(rect),
-    );
-    void bloom(Offset center, double radius, Color color) {
-      canvas.drawCircle(
-        center,
-        radius,
-        Paint()
-          ..blendMode = BlendMode.screen
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 28)
-          ..color = color,
-      );
-    }
-
-    bloom(Offset(size.width * 0.32, size.height * 0.16), size.width * 0.72, const Color(0xFFB9E4FF));
-    bloom(Offset(size.width * 0.5, size.height * 0.4), size.width * 0.55, const Color(0xFF3EC8FF));
-    final streak = Paint()
-      ..blendMode = BlendMode.screen
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14)
-      ..color = const Color(0xFF8FD4FF);
-    canvas.save();
-    canvas.translate(size.width * 0.34, size.height * 0.18);
-    for (var i = 0; i < 8; i++) {
-      canvas.save();
-      canvas.rotate(-0.95 + i * 0.22);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(const Rect.fromLTWH(-14, -900, 28, 1100), const Radius.circular(20)),
-        streak,
-      );
-      canvas.restore();
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _Header extends StatelessWidget {

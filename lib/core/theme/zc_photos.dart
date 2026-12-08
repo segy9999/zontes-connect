@@ -5,6 +5,7 @@ abstract final class ZcPhotos {
   static const scooter = 'assets/icons/icon_scooter.jpg';
   static const hero = 'assets/landing/hero.jpg';
   static const splash = 'assets/landing/splash.jpg';
+  static const stage = 'assets/landing/back.png';
   static const gauge = 'assets/icons/icon_gauge.jpg';
   static const qr = 'assets/icons/icon_qr.jpg';
   static const lock = 'assets/icons/icon_lock.jpg';

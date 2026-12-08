@@ -48,12 +48,12 @@ class _PowerButtonState extends State<PowerButton> with SingleTickerProviderStat
                     height: 124,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      gradient: const RadialGradient(colors: [Color(0xFF123056), Color(0xFF050B16)]),
-                      border: Border.all(color: const Color(0xFF00C8FF), width: 8),
+                      gradient: const RadialGradient(colors: [Color(0xFF0C2048), Color(0xFF050B16)]),
+                      border: Border.all(color: const Color(0xFF1A3DFF), width: 6),
                       boxShadow: [
-                        BoxShadow(color: const Color(0xFF7AF0FF).withValues(alpha: 0.95), blurRadius: 18, spreadRadius: 1),
-                        BoxShadow(color: const Color(0xFF00D4FF).withValues(alpha: hot ? 0.95 : 0.85), blurRadius: 36, spreadRadius: 4),
-                        BoxShadow(color: const Color(0xFF2F7BFF).withValues(alpha: 0.7), blurRadius: 64, spreadRadius: 12),
+                        BoxShadow(color: const Color(0xFF1A3DFF).withValues(alpha: hot ? 0.55 : 0.4), blurRadius: 16, spreadRadius: 0),
+                        BoxShadow(color: const Color(0xFF0C246E).withValues(alpha: 0.7), blurRadius: 32, spreadRadius: 2),
+                        BoxShadow(color: const Color(0xFF071433).withValues(alpha: 0.85), blurRadius: 48, spreadRadius: 6),
                       ],
                     ),
                     child: Column(
@@ -84,20 +84,20 @@ class _RingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
-    const color = Color(0xFF00E5FF);
+    const color = Color(0xFF1A3DFF);
     canvas.drawCircle(
       center,
       118,
       Paint()
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 24)
-        ..color = color.withValues(alpha: 0.55),
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22)
+        ..color = const Color(0xFF0C246E).withValues(alpha: 0.45),
     );
     for (var i = 0; i < 4; i++) {
       final wave = (math.sin((t * math.pi * 2) + i * 0.8) + 1) / 2;
       final paint = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 16
-        ..color = color.withValues(alpha: 0.55 + wave * 0.4);
+        ..strokeWidth = 7
+        ..color = color.withValues(alpha: (hot ? 0.4 : 0.28) + wave * 0.22);
       canvas.drawCircle(center, 78 + i * 16, paint);
     }
   }

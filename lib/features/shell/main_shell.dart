@@ -28,7 +28,9 @@ class _MainShellState extends State<MainShell> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       requestDevicePermissions();
-      RemoteScope.of(context).refreshWeather();
+      final remote = RemoteScope.of(context);
+      remote.refreshWeather();
+      remote.refreshBattery();
     });
   }
 
