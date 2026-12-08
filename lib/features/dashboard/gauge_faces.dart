@@ -21,7 +21,10 @@ Widget gaugeFace({
   double photoScale = 1,
 }) {
   final face = switch (style) {
-    DashStyle.vice => _Vice(compact: compact),
+    DashStyle.vice => _ArtFace(asset: 'assets/gauges/gauge_vice.jpg', accent: const Color(0xFFFF4FA3), compact: compact, arc: true),
+    DashStyle.night => _ArtFace(asset: 'assets/gauges/gauge_night.jpg', accent: const Color(0xFF7AD7FF), compact: compact),
+    DashStyle.amber => _ArtFace(asset: 'assets/gauges/gauge_amber.jpg', accent: const Color(0xFFE8B84B), compact: compact),
+    DashStyle.shore => _ArtFace(asset: 'assets/gauges/gauge_cyan.jpg', accent: const Color(0xFF3EF0E0), compact: compact),
     DashStyle.berlint => _Berlint(compact: compact),
     DashStyle.carbon => _Carbon(compact: compact),
     DashStyle.horizon => _Horizon(compact: compact),
@@ -30,7 +33,15 @@ Widget gaugeFace({
     DashStyle.radar => _Radar(compact: compact),
     DashStyle.photo => _PhotoFace(compact: compact, battery: battery, path: photoPath, scale: photoScale),
   };
-  if (compact) return face;
+  if (compact) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        face,
+        const Positioned(left: 2, bottom: 1, child: _BrandMark(compact: true)),
+      ],
+    );
+  }
   return ColoredBox(
     color: const Color(0xFF07080C),
     child: FittedBox(
@@ -42,15 +53,12 @@ Widget gaugeFace({
           fit: StackFit.expand,
           children: [
             face,
+            const Positioned(left: 0, right: 0, top: 0, child: _BrandMark(compact: false)),
             Positioned(
               left: 10,
               right: 10,
-              top: 8,
-              child: Text(
-                '$battery%    F $tyreFront    R $tyreRear',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800, shadows: [Shadow(blurRadius: 6)]),
-              ),
+              top: 32,
+              child: _StatsLine(fallback: '$battery%    F $tyreFront    R $tyreRear'),
             ),
           ],
         ),
@@ -59,80 +67,105 @@ Widget gaugeFace({
   );
 }
 
-class _Vice extends StatelessWidget {
-  const _Vice({required this.compact});
-  final bool compact;
+class _StatsLine extends StatelessWidget {
+  const _StatsLine({required this.fallback});
+
+  final String fallback;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF180E30), Color(0xFF5A1848), Color(0xFF121634)],
-        ),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            left: 10,
-            right: 10,
-            top: compact ? 4 : 18,
-            height: compact ? 36 : 90,
-            child: CustomPaint(painter: _GlassArcPainter()),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: compact ? 2 : 18,
-            child: Text(
-              gaugeSampleSpeed,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: const Color(0xFFFF4FA3),
-                fontSize: compact ? 34 : 78,
-                fontWeight: FontWeight.w900,
-                height: 0.85,
-              ),
-            ),
-          ),
-          if (!compact)
-            const Positioned(
-              left: 12,
-              right: 12,
-              top: 10,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _GlassChip(gaugeSampleClock),
-                  _GlassChip(gaugeSampleTrip),
-                  _GlassChip(gaugeSampleEta),
-                ],
-              ),
-            ),
-        ],
-      ),
+    final remote = context.dependOnInheritedWidgetOfExactType<RemoteScope>()?.notifier;
+    final text = remote?.statsLine ?? fallback;
+    if (text.isEmpty) return const SizedBox.shrink();
+    return Text(
+      text,
+      textAlign: TextAlign.center,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800, shadows: [Shadow(blurRadius: 6)]),
     );
   }
 }
 
-class _GlassChip extends StatelessWidget {
-  const _GlassChip(this.text);
-  final String text;
+class _BrandMark extends StatelessWidget {
+  const _BrandMark({required this.compact});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0x66FFFFFF),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF00E8FF)),
+    final label = Text(
+      'neuro codeing',
+      textAlign: TextAlign.center,
+      style: TextStyle(
+        color: const Color(0xFF5CFFF0),
+        fontSize: compact ? 8 : 16,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 0.6,
+        height: 1.1,
       ),
+    );
+    final plate = ColoredBox(
+      color: const Color(0xFF071018),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 10, vertical: compact ? 1 : 5),
+        child: label,
       ),
+    );
+    if (compact) return plate;
+    return SizedBox(width: double.infinity, child: plate);
+  }
+}
+
+class _ArtFace extends StatelessWidget {
+  const _ArtFace({required this.asset, required this.accent, required this.compact, this.arc = false});
+
+  final String asset;
+  final Color accent;
+  final bool compact;
+  final bool arc;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.asset(asset, fit: BoxFit.cover),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0x22000000), Color(0x00000000), Color(0xE005060A)],
+              stops: [0, 0.42, 1],
+            ),
+          ),
+        ),
+        if (arc)
+          Positioned(
+            left: 10,
+            right: 10,
+            top: compact ? 2 : 22,
+            height: compact ? 28 : 72,
+            child: CustomPaint(painter: _GlassArcPainter()),
+          ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: compact ? 0 : 8,
+          child: Text(
+            gaugeSampleSpeed,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: accent,
+              fontSize: compact ? 26 : 62,
+              fontWeight: FontWeight.w900,
+              height: 0.9,
+              shadows: const [Shadow(color: Colors.black, blurRadius: 14)],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -351,23 +384,31 @@ class _Horizon extends StatelessWidget {
             child: Container(height: 2, color: const Color(0xFFFFB020)),
           ),
           Padding(
-            padding: EdgeInsets.all(compact ? 8 : 16),
+            padding: EdgeInsets.all(compact ? 6 : 16),
             child: Row(
               children: [
-                Text(
-                  gaugeSampleSpeed,
-                  style: TextStyle(color: const Color(0xFFFFB020), fontSize: compact ? 22 : 80, fontWeight: FontWeight.w200, height: 0.9),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      gaugeSampleSpeed,
+                      style: TextStyle(color: const Color(0xFFFFB020), fontSize: compact ? 22 : 80, fontWeight: FontWeight.w200, height: 0.9),
+                    ),
+                  ),
                 ),
-                const Spacer(),
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(gaugeSampleClock, style: TextStyle(color: Colors.white, fontSize: compact ? 9 : 16)),
-                    Text(gaugeSampleTrip, style: TextStyle(color: const Color(0xFFFFB020), fontSize: compact ? 9 : 16, fontWeight: FontWeight.w700)),
-                    if (!compact) const Text(gaugeSampleAlt, style: TextStyle(color: Color(0xFFB9A48A), fontSize: 16)),
-                  ],
-                ),
+                if (!compact) ...[
+                  const SizedBox(width: 8),
+                  const Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(gaugeSampleClock, style: TextStyle(color: Colors.white, fontSize: 16)),
+                      Text(gaugeSampleTrip, style: TextStyle(color: Color(0xFFFFB020), fontSize: 16, fontWeight: FontWeight.w700)),
+                      Text(gaugeSampleAlt, style: TextStyle(color: Color(0xFFB9A48A), fontSize: 16)),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -440,9 +481,15 @@ class _Bars extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 18, vertical: compact ? 8 : 16),
         child: Row(
           children: [
-            Text(
-              gaugeSampleSpeed,
-              style: TextStyle(color: Colors.white, fontSize: compact ? 32 : 68, fontWeight: FontWeight.w900, letterSpacing: -1),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  gaugeSampleSpeed,
+                  style: TextStyle(color: Colors.white, fontSize: compact ? 32 : 68, fontWeight: FontWeight.w900, letterSpacing: -1),
+                ),
+              ),
             ),
             SizedBox(width: compact ? 8 : 18),
             Expanded(

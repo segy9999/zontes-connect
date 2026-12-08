@@ -16,6 +16,14 @@ abstract class BikeControlClient {
   Future<void> openFuelCap();
   Future<void> findInParkingLot();
 
+  Future<void> rememberPin(String pin);
+
+  /// NConnect writes `AT+SET_RGB=mode,r,g,b` on the same lock channel.
+  Future<void> setAccentLight(int mode, int red, int green, int blue);
+
+  /// Status query 7. A dotted 8–16V reading, or null when the reply has none.
+  Future<double?> readPackVoltage();
+
   Stream<BikeTelemetry> get telemetry;
 }
 
@@ -52,6 +60,15 @@ class StubBikeControlClient implements BikeControlClient {
 
   @override
   Future<void> findInParkingLot() async {}
+
+  @override
+  Future<void> rememberPin(String pin) async {}
+
+  @override
+  Future<void> setAccentLight(int mode, int red, int green, int blue) async {}
+
+  @override
+  Future<double?> readPackVoltage() async => null;
 
   @override
   Stream<BikeTelemetry> get telemetry =>

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 
 /// يرجّع نص الـ QR. الاتصال كله بيبدأ من هنا، من غير كتابة.
@@ -36,6 +38,24 @@ class _QrScanScreenState extends State<QrScanScreen> {
       body: Stack(
         children: [
           MobileScanner(onDetect: _onDetect),
+          Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: FilledButton.icon(
+                onPressed: () async {
+                  final file = await ImagePicker().pickImage(source: ImageSource.gallery);
+                  if (file == null || !context.mounted) return;
+                  final capture = await MobileScannerController().analyzeImage(file.path);
+                  final code = capture?.barcodes.firstOrNull?.rawValue?.trim();
+                  if (!context.mounted || code == null || code.isEmpty) return;
+                  Navigator.of(context).pop(code);
+                },
+                icon: const Icon(Icons.photo_outlined),
+                label: Text(ZcLang.of(context).t('qrFromPhoto')),
+              ),
+            ),
+          ),
           Align(
             alignment: Alignment.bottomCenter,
             child: Container(

@@ -32,6 +32,7 @@ dependencies:
   encrypt: ^5.0.3
   url_launcher: ^6.3.3
   path_provider: ^2.1.6
+  webview_flutter: ^4.14.1
   # CarPlay: غالباً MethodChannel + كود Swift (لا حزمة جاهزة كاملة)
   # unlock 368G: منطق داخل lib/features/unlock/
 
@@ -44,3 +45,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icons/
+    - assets/gauges/
+    - assets/landing/

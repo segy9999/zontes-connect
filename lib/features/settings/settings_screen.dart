@@ -8,6 +8,7 @@ import 'package:zontes_connect/features/carplay/carplay_screen.dart';
 import 'package:zontes_connect/features/bike_control/bike_control_screen.dart';
 import 'package:zontes_connect/features/dashboard/dashboard_screen.dart';
 import 'package:zontes_connect/features/dvr/dvr_screen.dart';
+import 'package:zontes_connect/features/youtube/youtube_split_screen.dart';
 import 'package:zontes_connect/features/gauges/gauge_screen.dart';
 import 'package:zontes_connect/features/map_wifi/map_wifi_screen.dart';
 import 'package:zontes_connect/features/ride/ride_connect_screen.dart';
@@ -74,6 +75,12 @@ class SettingsScreen extends StatelessWidget {
               title: lang.t('dvrTitle'),
               subtitle: lang.t('dvrSub'),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DvrScreen())),
+            ),
+            _Tile(
+              icon: Icons.smart_display_rounded,
+              title: lang.t('ytTitle'),
+              subtitle: lang.t('ytSub'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const YoutubeSplitScreen())),
             ),
             _Tile(
               icon: Icons.speed_rounded,

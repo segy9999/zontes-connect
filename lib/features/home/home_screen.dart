@@ -1,19 +1,26 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/protocol/bike_control_client.dart';
 import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/carplay/carplay_screen.dart';
+import 'package:zontes_connect/features/dvr/dvr_screen.dart';
+import 'package:zontes_connect/features/youtube/youtube_split_screen.dart';
 import 'package:zontes_connect/features/dashboard/dashboard_screen.dart';
 import 'package:zontes_connect/features/dashboard/dash_preview.dart';
 import 'package:zontes_connect/features/home/power_button.dart';
+import 'package:zontes_connect/core/platform/ride_place.dart';
 import 'package:zontes_connect/services/scooter_remote.dart';
 
 String _dashName(DashStyle style) {
   return switch (style) {
     DashStyle.vice => 'Vice Glass',
+    DashStyle.night => 'Night',
+    DashStyle.amber => 'Amber',
+    DashStyle.shore => 'Shore',
     DashStyle.berlint => 'Berlint',
     DashStyle.carbon => 'Carbon Sport',
     DashStyle.horizon => 'Horizon',
@@ -92,10 +99,34 @@ class HomeScreen extends StatelessWidget {
               onSend: remote.findScooter,
             ),
             const SizedBox(height: 12),
+            _ParkCard(
+              spot: remote.parking,
+              onSave: () async {
+                final spot = await remote.saveParking();
+                if (!context.mounted) return;
+                final message = ZcLang.of(context).t(spot == null ? 'parkFail' : 'parkDone');
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+              },
+            ),
+            const SizedBox(height: 12),
             _CarPlayCard(
               title: lang.t('carplay'),
               subtitle: lang.t('dashWifi'),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CarPlayScreen())),
+            ),
+            const SizedBox(height: 12),
+            _CarPlayCard(
+              title: lang.t('dvrTitle'),
+              subtitle: lang.t('dvrSub'),
+              icon: Icons.video_library_rounded,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DvrScreen())),
+            ),
+            const SizedBox(height: 12),
+            _CarPlayCard(
+              title: lang.t('ytTitle'),
+              subtitle: lang.t('ytSub'),
+              icon: Icons.smart_display_rounded,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const YoutubeSplitScreen())),
             ),
             const SizedBox(height: 16),
             DecoratedBox(
@@ -170,19 +201,39 @@ class _StagePainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF0A3A72), Color(0xFF04101F), Color(0xFF020814)],
-          stops: [0, 0.38, 1],
+          colors: [Color(0xFF3D92FF), Color(0xFF1A62EA), Color(0xFF0C3C9E), Color(0xFF071428)],
+          stops: [0, 0.22, 0.52, 1],
         ).createShader(rect),
     );
-    final center = Offset(size.width * 0.42, size.height * 0.2);
-    canvas.drawCircle(
-      center,
-      size.width * 0.72,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [const Color(0xFF1C8CFF).withValues(alpha: 0.42), Colors.transparent],
-        ).createShader(Rect.fromCircle(center: center, radius: size.width * 0.72)),
-    );
+    void bloom(Offset center, double radius, Color color) {
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..blendMode = BlendMode.screen
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 28)
+          ..color = color,
+      );
+    }
+
+    bloom(Offset(size.width * 0.32, size.height * 0.16), size.width * 0.72, const Color(0xFFB9E4FF));
+    bloom(Offset(size.width * 0.5, size.height * 0.4), size.width * 0.55, const Color(0xFF3EC8FF));
+    final streak = Paint()
+      ..blendMode = BlendMode.screen
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14)
+      ..color = const Color(0xFF8FD4FF);
+    canvas.save();
+    canvas.translate(size.width * 0.34, size.height * 0.18);
+    for (var i = 0; i < 8; i++) {
+      canvas.save();
+      canvas.rotate(-0.95 + i * 0.22);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(const Rect.fromLTWH(-14, -900, 28, 1100), const Radius.circular(20)),
+        streak,
+      );
+      canvas.restore();
+    }
+    canvas.restore();
   }
 
   @override
@@ -298,51 +349,41 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lang = ZcLang.of(context);
+    final range = ScooterRemote.rangeKm;
     return SizedBox(
-      height: 198,
+      height: 236,
       child: Row(
         children: [
           Expanded(
             flex: 6,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                const CustomPaint(painter: _RayPainter(), child: SizedBox.expand()),
-                ShaderMask(
-                  blendMode: BlendMode.dstIn,
-                  shaderCallback: (rect) => const RadialGradient(
-                    colors: [Colors.white, Colors.white, Colors.transparent],
-                    stops: [0.42, 0.72, 1],
-                  ).createShader(rect),
-                  child: ColorFiltered(
-                    colorFilter: const ColorFilter.matrix(<double>[
-                      0.75, 0, 0, 0, 8,
-                      0, 0.85, 0, 0, 18,
-                      0, 0, 1.35, 0, 36,
-                      0, 0, 0, 1, 0,
-                    ]),
-                    child: Image.asset(ZcPhotos.scooter, fit: BoxFit.contain),
-                  ),
-                ),
-              ],
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: Image.asset(ZcPhotos.hero, fit: BoxFit.cover),
             ),
           ),
+          const SizedBox(width: 10),
           Expanded(
             flex: 4,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: const Color(0x6610182C),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: const Color(0x553A7DFF)),
+                color: const Color(0xCC07182E),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: const Color(0xFF3D8CFF), width: 1.4),
+                boxShadow: [BoxShadow(color: const Color(0xFF1C8CFF).withValues(alpha: 0.45), blurRadius: 18)],
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     _Stat(icon: Icons.battery_charging_full_rounded, color: ZcColors.ok, value: '${ScooterRemote.phoneBattery}%', label: lang.t('battery')),
                     _Stat(icon: Icons.speed_rounded, color: ZcColors.cyan, value: '${ScooterRemote.speed} ${lang.t('speedUnit')}', label: lang.t('speed')),
-                    _Stat(icon: Icons.route_rounded, color: ZcColors.blue, value: '${ScooterRemote.rangeKm} ${lang.t('rangeUnit')}', label: lang.t('range')),
+                    _Stat(
+                      icon: Icons.route_rounded,
+                      color: ZcColors.blue,
+                      value: range == null ? '-- ${lang.t('rangeUnit')}' : '$range ${lang.t('rangeUnit')}',
+                      label: lang.t('range'),
+                    ),
                   ],
                 ),
               ),
@@ -366,53 +407,20 @@ class _Stat extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, color: color, size: 18),
+        Icon(icon, color: color, size: 28, shadows: [Shadow(color: color, blurRadius: 12)]),
         const SizedBox(width: 8),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)),
-              Text(label, style: const TextStyle(color: ZcColors.sub, fontSize: 10)),
+              Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18)),
+              Text(label, style: const TextStyle(color: ZcColors.sub, fontSize: 11)),
             ],
           ),
         ),
       ],
     );
   }
-}
-
-class _RayPainter extends CustomPainter {
-  const _RayPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width * 0.45, size.height * 0.62);
-    final glow = Paint()
-      ..shader = RadialGradient(
-        colors: [ZcColors.blue.withValues(alpha: 0.55), Colors.transparent],
-      ).createShader(Rect.fromCircle(center: center, radius: size.width * 0.7));
-    canvas.drawCircle(center, size.width * 0.7, glow);
-    final ray = Paint()
-      ..shader = LinearGradient(
-        colors: [ZcColors.cyan.withValues(alpha: 0.0), ZcColors.cyan.withValues(alpha: 0.35), Colors.transparent],
-      ).createShader(Offset.zero & size);
-    canvas.save();
-    canvas.translate(center.dx, center.dy);
-    for (var i = 0; i < 7; i++) {
-      canvas.save();
-      canvas.rotate(i * 0.32 - 0.8);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(-6, -size.height, 10, size.height * 0.9), const Radius.circular(8)),
-        ray,
-      );
-      canvas.restore();
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _ActionCard extends StatefulWidget {
@@ -465,17 +473,20 @@ class _ActionCardState extends State<_ActionCard> {
               end: Alignment.bottomRight,
               colors: [widget.color, widget.color.withValues(alpha: 0.2)],
             ),
-            boxShadow: [BoxShadow(color: widget.color.withValues(alpha: 0.38), blurRadius: 18)],
+            boxShadow: [
+              BoxShadow(color: widget.color.withValues(alpha: 0.72), blurRadius: 22, spreadRadius: 1),
+              BoxShadow(color: widget.color.withValues(alpha: 0.28), blurRadius: 36),
+            ],
           ),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
             decoration: BoxDecoration(
               color: const Color(0xFF071426),
               borderRadius: BorderRadius.circular(26),
             ),
             child: Column(
               children: [
-                Icon(widget.icon, color: widget.color, size: 30, shadows: [Shadow(color: widget.color, blurRadius: 14)]),
+                Icon(widget.icon, color: widget.color, size: 46, shadows: [Shadow(color: widget.color, blurRadius: 22), Shadow(color: widget.color, blurRadius: 8)]),
                 const SizedBox(height: 8),
                 Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
                 Text(widget.subtitle, style: const TextStyle(color: ZcColors.sub, fontSize: 11)),
@@ -559,11 +570,12 @@ class _FindCardState extends State<_FindCard> {
 }
 
 class _CarPlayCard extends StatelessWidget {
-  const _CarPlayCard({required this.title, required this.subtitle, required this.onTap});
+  const _CarPlayCard({required this.title, required this.subtitle, required this.onTap, this.icon = Icons.phone_iphone_rounded});
 
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -582,7 +594,7 @@ class _CarPlayCard extends StatelessWidget {
           ),
           child: Row(
             children: [
-              const Icon(Icons.phone_iphone_rounded, color: ZcColors.cyan, size: 28),
+              Icon(icon, color: ZcColors.cyan, size: 28),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -597,6 +609,91 @@ class _CarPlayCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ParkCard extends StatelessWidget {
+  const _ParkCard({required this.spot, required this.onSave});
+
+  final ParkingSpot? spot;
+  final Future<void> Function() onSave;
+
+  String _since(ZcLang lang, DateTime at) {
+    final minutes = DateTime.now().difference(at).inMinutes;
+    if (minutes < 1) return lang.t('parkNow');
+    if (minutes < 60) return '${lang.t('parkMins')} $minutes ${lang.t('parkMinUnit')}';
+    final hours = minutes ~/ 60;
+    return '${lang.t('parkMins')} $hours ${lang.t('parkHours')}';
+  }
+
+  void _walk(ParkingSpot saved) {
+    launchUrl(
+      Uri.parse('https://www.google.com/maps/dir/?api=1&destination=${saved.latitude},${saved.longitude}&travelmode=walking'),
+      mode: LaunchMode.externalApplication,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = ZcLang.of(context);
+    final saved = spot;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF071426),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: ZcColors.gold.withValues(alpha: 0.85)),
+        boxShadow: [BoxShadow(color: ZcColors.gold.withValues(alpha: 0.28), blurRadius: 16)],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.local_parking_rounded, color: ZcColors.gold, size: 32),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(lang.t('parkTitle'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+                    const SizedBox(height: 2),
+                    Text(
+                      saved == null ? lang.t('parkEmpty') : _since(lang, saved.at),
+                      style: const TextStyle(color: ZcColors.sub, fontSize: 12, height: 1.35),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: onSave,
+                  style: FilledButton.styleFrom(backgroundColor: ZcColors.gold, foregroundColor: Colors.black),
+                  icon: const Icon(Icons.my_location_rounded, size: 18),
+                  label: Text(lang.t('parkSave')),
+                ),
+              ),
+              if (saved != null) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _walk(saved),
+                    style: OutlinedButton.styleFrom(foregroundColor: ZcColors.gold, side: const BorderSide(color: ZcColors.gold)),
+                    icon: const Icon(Icons.directions_walk_rounded, size: 18),
+                    label: Text(lang.t('parkWalk')),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
       ),
     );
   }

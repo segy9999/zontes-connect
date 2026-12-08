@@ -48,6 +48,18 @@ class DashDvr {
     return dvrClipList(body);
   }
 
+  Future<List<DashClip>> pictures(String camera) async {
+    final body = await _postJson({
+      'index': 0,
+      'num': 100,
+      'previewType': camera,
+      'sort': 'des',
+      'METHOD': 'PICTURE.INFO.LIST',
+    });
+    if (body == null) throw DashDvrException('dvrOffline');
+    return dvrPictureList(body);
+  }
+
   Future<String?> _postJson(Map<String, Object> body) => _post(jsonEncode(body));
 
   Future<String?> _post(String body) async {
@@ -107,6 +119,32 @@ List<DashClip> dvrClipList(String body) {
     ));
   }
   return clips;
+}
+
+List<DashClip> dvrPictureList(String body) {
+  final list = jsonDecode(body);
+  if (list is! Map) return const [];
+  final photos = list['pictureBeanList'];
+  if (photos is! List) return const [];
+  final clips = <DashClip>[];
+  for (final item in photos) {
+    if (item is! Map) continue;
+    final play = _abs(item['pictureUrl']?.toString() ?? '');
+    if (play.isEmpty) continue;
+    final name = item['name']?.toString();
+    clips.add(DashClip(
+      name: (name == null || name.isEmpty) ? play.split('/').last : name,
+      playUrl: play,
+      thumbUrl: _abs(item['thumbUrl']?.toString() ?? ''),
+    ));
+  }
+  return clips;
+}
+
+String? clipDay(String name) {
+  final match = RegExp(r'(20\d{2})[-_]?(\d{2})[-_]?(\d{2})').firstMatch(name);
+  if (match == null) return null;
+  return '${match[1]}-${match[2]}-${match[3]}';
 }
 
 String _abs(String raw) {

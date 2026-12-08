@@ -2,9 +2,56 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
+import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/shell/main_shell.dart';
 import 'package:zontes_connect/services/scooter_remote.dart';
+
+class _BootSplash extends StatefulWidget {
+  const _BootSplash({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_BootSplash> createState() => _BootSplashState();
+}
+
+class _BootSplashState extends State<_BootSplash> {
+  var _on = true;
+  var _gone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.delayed(const Duration(milliseconds: 1100), () {
+      if (mounted) setState(() => _on = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.child,
+        if (!_gone)
+          IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: _on ? 1 : 0,
+              duration: const Duration(milliseconds: 420),
+              onEnd: () {
+                if (!_on && mounted) setState(() => _gone = true);
+              },
+              child: const ColoredBox(
+                color: Color(0xFF020814),
+                child: SizedBox.expand(child: Image(image: AssetImage(ZcPhotos.splash), fit: BoxFit.cover)),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
 
 class ZontesConnectApp extends StatefulWidget {
   const ZontesConnectApp({super.key});
@@ -58,7 +105,7 @@ class _ZontesConnectAppState extends State<ZontesConnectApp> {
                 ),
               );
             },
-            home: const MainShell(),
+            home: const _BootSplash(child: MainShell()),
           ),
         );
       },

@@ -31,11 +31,9 @@ class _PowerButtonState extends State<PowerButton> with SingleTickerProviderStat
     final hot = widget.power == ScooterPower.running || widget.power == ScooterPower.starting;
     return GestureDetector(
       onTap: widget.onPressed,
-      child: Opacity(
-        opacity: widget.enabled ? 1 : 0.38,
-        child: SizedBox(
-        width: 210,
-        height: 210,
+      child: SizedBox(
+        width: 280,
+        height: 280,
         child: AnimatedBuilder(
           animation: _rings,
           builder: (context, _) {
@@ -53,13 +51,15 @@ class _PowerButtonState extends State<PowerButton> with SingleTickerProviderStat
                       gradient: const RadialGradient(colors: [Color(0xFF123056), Color(0xFF050B16)]),
                       border: Border.all(color: const Color(0xFF00C8FF), width: 8),
                       boxShadow: [
-                        BoxShadow(color: const Color(0xFF00C8FF).withValues(alpha: hot ? 0.7 : 0.45), blurRadius: 24, spreadRadius: 1),
+                        BoxShadow(color: const Color(0xFF7AF0FF).withValues(alpha: 0.95), blurRadius: 18, spreadRadius: 1),
+                        BoxShadow(color: const Color(0xFF00D4FF).withValues(alpha: hot ? 0.95 : 0.85), blurRadius: 36, spreadRadius: 4),
+                        BoxShadow(color: const Color(0xFF2F7BFF).withValues(alpha: 0.7), blurRadius: 64, spreadRadius: 12),
                       ],
                     ),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.power_settings_new_rounded, color: Colors.white, size: 34),
+                        const Icon(Icons.power_settings_new_rounded, color: Colors.white, size: 42),
                         const SizedBox(height: 4),
                         Text(lang.t('startStop'), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
                       ],
@@ -69,7 +69,6 @@ class _PowerButtonState extends State<PowerButton> with SingleTickerProviderStat
               ),
             );
           },
-        ),
         ),
       ),
     );
@@ -85,14 +84,21 @@ class _RingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
-    const color = Color(0xFF00C8FF);
+    const color = Color(0xFF00E5FF);
+    canvas.drawCircle(
+      center,
+      118,
+      Paint()
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 24)
+        ..color = color.withValues(alpha: 0.55),
+    );
     for (var i = 0; i < 4; i++) {
       final wave = (math.sin((t * math.pi * 2) + i * 0.8) + 1) / 2;
       final paint = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 9
-        ..color = color.withValues(alpha: hot ? 0.16 + wave * 0.2 : 0.08 + wave * 0.12);
-      canvas.drawCircle(center, 72 + i * 14, paint);
+        ..strokeWidth = 16
+        ..color = color.withValues(alpha: 0.55 + wave * 0.4);
+      canvas.drawCircle(center, 78 + i * 16, paint);
     }
   }
 

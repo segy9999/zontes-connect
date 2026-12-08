@@ -59,6 +59,34 @@ class BleBikeControlClient extends ChangeNotifier implements BikeControlClient {
   @override
   Future<void> findInParkingLot() => command(3);
 
+  @override
+  Future<void> rememberPin(String pin) async {
+    final trimmed = pin.trim();
+    if (trimmed.isEmpty) return;
+    _pin = trimmed;
+    await _store.savePin(trimmed);
+  }
+
+  @override
+  Future<void> setAccentLight(int mode, int red, int green, int blue) async {
+    await _ensureLink();
+    await _writeFrame('AT+SET_RGB=$mode,$red,$green,$blue\r\n');
+  }
+
+  @override
+  Future<double?> readPackVoltage() async {
+    await _ensureLink();
+    final identity = _identity;
+    if (identity == null) throw BikeCommandException('needBikeQr');
+    final salt = await _salt(identity.pke);
+    final token = zontesCommandToken(pke: identity.pke, mcuHex: identity.mcuHex, saltHex: salt, pin: _pin);
+    await _writeFrame('*BT,${identity.pke},10,001,7,$token#');
+    final reply = await _waitLine((line) => line.contains(',001,'));
+    final result = _field(reply, 5);
+    if (result.isNotEmpty && result != '1') throw BikeCommandException('rejected');
+    return packVoltageFromReply(reply);
+  }
+
   Future<void> command(int id) async {
     await _ensureLink();
     final identity = _identity;
@@ -91,6 +119,8 @@ class BleBikeControlClient extends ChangeNotifier implements BikeControlClient {
         if (parsed != null) _identity = parsed;
       }
     }
+    final savedPin = await _store.loadPin();
+    if (savedPin != null && savedPin.isNotEmpty) _pin = savedPin;
     final identity = _identity;
     if (identity == null) throw BikeCommandException('needBikeQr');
     if (_connected && _write != null && _device != null) return;
@@ -234,4 +264,13 @@ class BleBikeControlClient extends ChangeNotifier implements BikeControlClient {
   String _hex(List<int> bytes) {
     return bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join().toUpperCase();
   }
+}
+
+/// A dotted pack voltage between 8 and 16. Protocol fields like `10` are ignored.
+double? packVoltageFromReply(String line) {
+  for (final match in RegExp(r'(?<!\d)(\d{1,2}\.\d{1,2})(?!\d)').allMatches(line)) {
+    final value = double.tryParse(match.group(1)!);
+    if (value != null && value >= 8 && value <= 16) return value;
+  }
+  return null;
 }

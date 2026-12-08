@@ -34,8 +34,11 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(find.text('Vice Glass', skipOffstage: false), findsWidgets);
-    expect(find.text('Berlint', skipOffstage: false), findsWidgets);
-    expect(find.text('Carbon Sport', skipOffstage: false), findsWidgets);
+    await tester.scrollUntilVisible(find.text('Berlint'), 400);
+    expect(find.text('Berlint'), findsWidgets);
+    await tester.scrollUntilVisible(find.text('Carbon Sport'), 400);
+    expect(find.text('Carbon Sport'), findsWidgets);
+    expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(
       ZcScope(

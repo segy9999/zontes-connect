@@ -11,6 +11,7 @@ class CredentialsStore {
   final FlutterSecureStorage _storage;
   static const _wifiKey = 'zontes_dash_wifi';
   static const _bikeKey = 'zontes_bike_qr';
+  static const _pinKey = 'zontes_bt_pin';
 
   Future<void> saveWifi(ZontesDashWifiCredentials creds) async {
     await _storage.write(key: _wifiKey, value: jsonEncode(creds.toJson()));
@@ -29,4 +30,8 @@ class CredentialsStore {
   Future<void> saveBikeQr(String raw) => _storage.write(key: _bikeKey, value: raw);
 
   Future<String?> loadBikeQr() => _storage.read(key: _bikeKey);
+
+  Future<void> savePin(String pin) => _storage.write(key: _pinKey, value: pin);
+
+  Future<String?> loadPin() => _storage.read(key: _pinKey);
 }

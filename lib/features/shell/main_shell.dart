@@ -11,6 +11,7 @@ import 'package:zontes_connect/features/home/home_screen.dart';
 import 'package:zontes_connect/features/map_wifi/map_wifi_screen.dart';
 import 'package:zontes_connect/features/ride/ride_connect_screen.dart';
 import 'package:zontes_connect/features/settings/settings_screen.dart';
+import 'package:zontes_connect/services/scooter_remote.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -27,6 +28,7 @@ class _MainShellState extends State<MainShell> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       requestDevicePermissions();
+      RemoteScope.of(context).refreshWeather();
     });
   }
 

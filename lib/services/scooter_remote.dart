@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:zontes_connect/core/platform/ride_place.dart';
 import 'package:zontes_connect/core/protocol/bike_control_client.dart';
 import 'package:zontes_connect/core/protocol/ble_bike_client.dart';
 
@@ -10,7 +12,7 @@ enum LinkState { disconnected, connecting, connected, error }
 
 enum ScooterPower { off, starting, running, stopping }
 
-enum DashStyle { vice, berlint, carbon, horizon, orbit, bars, radar, photo }
+enum DashStyle { vice, night, amber, shore, berlint, carbon, horizon, orbit, bars, radar, photo }
 
 extension DashStyleNames on DashStyle {
   static DashStyle parse(String? name) {
@@ -42,7 +44,14 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
   static String tyreFront = '--';
   static String tyreRear = '--';
   static const speed = 0;
-  static const rangeKm = 120;
+  /// المسافة المتبقية من السكوتر. فاضية لحد ما يرد برقم حقيقي، من غير تقدير ثابت.
+  static int? rangeKm;
+  static const gaugeTileIds = ['phone', 'tyreF', 'tyreR', 'volts', 'temp', 'clock'];
+
+  List<String> tiles = List.of(gaugeTileIds);
+  String? packVolts;
+  String? airTemp;
+  ParkingSpot? parking;
 
   String? lastError;
   int _token = 0;
@@ -73,12 +82,41 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
   static const _photoKey = 'zc_remote_photo';
   static const _scaleKey = 'zc_remote_scale';
   static const _ridesKey = 'zc_remote_rides';
+  static const _tilesKey = 'zc_remote_tiles';
+
+  String get statsLine {
+    final now = DateTime.now();
+    final clock = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final parts = <String>[];
+    for (final id in tiles) {
+      switch (id) {
+        case 'phone':
+          parts.add('$phoneBattery%');
+        case 'tyreF':
+          parts.add('F $tyreFront');
+        case 'tyreR':
+          parts.add('R $tyreRear');
+        case 'volts':
+          parts.add(packVolts == null ? 'V --' : '${packVolts}V');
+        case 'temp':
+          parts.add(airTemp == null ? '--°' : '$airTemp°');
+        case 'clock':
+          parts.add(clock);
+      }
+    }
+    return parts.join('   ');
+  }
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     dash = DashStyleNames.parse(prefs.getString(_dashKey));
     photoPath = prefs.getString(_photoKey);
     photoScale = prefs.getDouble(_scaleKey) ?? 1;
+    final savedTiles = prefs.getString(_tilesKey);
+    if (savedTiles != null && savedTiles.isNotEmpty) {
+      tiles = [for (final id in savedTiles.split(',')) id].where(gaugeTileIds.contains).toList();
+    }
+    parking = await loadParking();
     link = LinkState.disconnected;
     rides
       ..clear()
@@ -189,7 +227,54 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
       rides.insert(0, RideLog(start: start, seconds: seconds < 1 ? 1 : seconds));
       await _saveRides();
     }
+    parking = await rememberParking();
     notifyListeners();
+  }
+
+  Future<void> toggleTile(String id) async {
+    if (!gaugeTileIds.contains(id)) return;
+    if (tiles.contains(id)) {
+      tiles = [for (final tile in tiles) if (tile != id) tile];
+    } else if (tiles.length < 6) {
+      tiles = [...tiles, id];
+    }
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_tilesKey, tiles.join(','));
+  }
+
+  Future<ParkingSpot?> saveParking() async {
+    final spot = await rememberParking();
+    parking = spot;
+    notifyListeners();
+    return spot;
+  }
+
+  void showParking(ParkingSpot? spot) {
+    parking = spot;
+    notifyListeners();
+  }
+
+  void showPackVolts(double? volts) {
+    packVolts = volts?.toStringAsFixed(1);
+    notifyListeners();
+  }
+
+  Future<void> measurePack() async {
+    final value = await _bike.readPackVoltage();
+    packVolts = value?.toStringAsFixed(1);
+    notifyListeners();
+  }
+
+  Future<void> refreshWeather() async {
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) return;
+      final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(timeLimit: Duration(seconds: 8)));
+      airTemp = await airTemperature(pos.latitude, pos.longitude);
+      notifyListeners();
+    } catch (_) {}
   }
 
   Future<void> openFuelCap() => _bike.openFuelCap();

@@ -60,7 +60,7 @@ class _MapWifiScreenState extends State<MapWifiScreen> {
           const Padding(
             padding: EdgeInsets.all(16),
             child: Text(
-              'كود الشاشة الرئيسية فيه واي فاي الشاشة: كار بلاي، الخريطة، وشكل العداد. لو ظاهر كودان اختَر iOS. كود Setting › Information للفتح والقفل فقط.',
+              'كود الشاشة الرئيسية فيه واي فاي الشاشة: كار بلاي، الخريطة، وشكل العداد. لو ظاهر كودان اختَر iOS. كود Setting › Information للفتح والقفل فقط. واي فاي الشاشة بيتأخر لدقيقة بعد الفتح، وسيّب بيانات الموبايل شغالة عشان الخريطة متبيضّش.',
             ),
           ),
           Expanded(

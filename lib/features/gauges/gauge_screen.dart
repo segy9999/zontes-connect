@@ -5,6 +5,18 @@ import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/dashboard/gauge_faces.dart';
 import 'package:zontes_connect/services/scooter_remote.dart';
 
+String _tileKey(String id) {
+  return switch (id) {
+    'phone' => 'tilePhone',
+    'tyreF' => 'tileFront',
+    'tyreR' => 'tileRear',
+    'volts' => 'tileVolts',
+    'temp' => 'tileTemp',
+    'clock' => 'tileClock',
+    _ => id,
+  };
+}
+
 class GaugeScreen extends StatelessWidget {
   const GaugeScreen({super.key});
 
@@ -22,6 +34,27 @@ class GaugeScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
               Text(lang.t('gaugeIntro'), style: const TextStyle(color: ZcColors.sub, height: 1.4)),
+              const SizedBox(height: 10),
+              Text(lang.t('gaugeTiles'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final id in ScooterRemote.gaugeTileIds)
+                    FilterChip(
+                      label: Text(lang.t(_tileKey(id))),
+                      selected: remote.tiles.contains(id),
+                      onSelected: (_) => remote.toggleTile(id),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: remote.refreshWeather,
+                icon: const Icon(Icons.thermostat_rounded),
+                label: Text(remote.airTemp == null ? lang.t('weatherRefresh') : '${lang.t('weatherRefresh')} ${remote.airTemp}°'),
+              ),
               const SizedBox(height: 14),
               for (final style in DashStyle.values) ...[
                 _ThemeCard(style: style, selected: remote.dash == style, remote: remote),
@@ -113,7 +146,10 @@ class _ThemeCard extends StatelessWidget {
 
   (String, String, Color) _info(DashStyle style) {
     return switch (style) {
-      DashStyle.vice => ('Vice Glass', 'سرعة كبيرة تحت، وقوس زجاجي من سماوي لبينك', const Color(0xFFFF4FA3)),
+      DashStyle.vice => ('Vice Glass', 'غروب نيون ونخل، والسرعة تحت بقوس زجاجي', const Color(0xFFFF4FA3)),
+      DashStyle.night => ('Night', 'ليل دارك، انعكاس سماوي وبنفسجي على الأرض', const Color(0xFF7AD7FF)),
+      DashStyle.amber => ('Amber', 'طريق ساحلي دهبي، والسرعة تحت', const Color(0xFFE8B84B)),
+      DashStyle.shore => ('Shore', 'بحر سماوي ورصيف، والسرعة تحت', const Color(0xFF3EF0E0)),
       DashStyle.berlint => ('Berlint', 'السرعة فوق بالدهب، وبطاقات مقصوصة ونجمة', const Color(0xFFE8B84B)),
       DashStyle.carbon => ('Carbon Sport', 'مؤشر في النص، ورقم السرعة صغير سماوي', const Color(0xFF00AEEF)),
       DashStyle.horizon => ('Horizon', 'خط الأفق في النص، السرعة على الشمال', const Color(0xFFFFB020)),

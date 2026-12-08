@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
+import 'package:zontes_connect/core/protocol/ble_bike_client.dart';
 import 'package:zontes_connect/core/protocol/dash_dvr.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 
@@ -17,6 +18,7 @@ class DvrScreen extends StatefulWidget {
 class _DvrScreenState extends State<DvrScreen> {
   final _dvr = DashDvr();
   var _camera = 'front';
+  var _photosMode = false;
   var _busy = false;
   String? _error;
   String? _saving;
@@ -26,8 +28,44 @@ class _DvrScreenState extends State<DvrScreen> {
   String? _date;
   String? _time;
 
+  Future<void> _wake() async {
+    try {
+      await zontesBike.connect();
+    } catch (_) {}
+  }
+
+  Future<void> _loadPhotos() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+      _photosMode = true;
+      _times = const [];
+      _clips = const [];
+      _time = null;
+    });
+    await _wake();
+    try {
+      final clips = await _dvr.pictures(_camera);
+      final days = clips.map((clip) => clipDay(clip.name)).whereType<String>().toSet().toList();
+      if (!mounted) return;
+      setState(() {
+        _clips = clips;
+        _dates = days;
+        _busy = false;
+        if (clips.isEmpty) _error = 'dvrEmpty';
+      });
+    } on DashDvrException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = error.code;
+      });
+    }
+  }
+
   Future<void> _datesFor(String camera) async {
     setState(() {
+      _photosMode = false;
       _busy = true;
       _error = null;
       _camera = camera;
@@ -37,6 +75,7 @@ class _DvrScreenState extends State<DvrScreen> {
       _date = null;
       _time = null;
     });
+    await _wake();
     try {
       final dates = await _dvr.dates(camera);
       if (!mounted) return;
@@ -156,10 +195,38 @@ class _DvrScreenState extends State<DvrScreen> {
             ],
           ),
           const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _busy ? null : () => _datesFor(_camera),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _photosMode ? Colors.white : Colors.black,
+                    backgroundColor: _photosMode ? Colors.transparent : ZcColors.cyan,
+                    side: BorderSide(color: _photosMode ? ZcColors.line : ZcColors.cyan),
+                  ),
+                  child: Text(lang.t('dvrVideos')),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _busy ? null : _loadPhotos,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _photosMode ? Colors.black : Colors.white,
+                    backgroundColor: _photosMode ? ZcColors.gold : Colors.transparent,
+                    side: BorderSide(color: _photosMode ? ZcColors.gold : ZcColors.line),
+                  ),
+                  child: Text(lang.t('dvrPhotos')),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           FilledButton.icon(
-            onPressed: _busy ? null : () => _datesFor(_camera),
+            onPressed: _busy ? null : () => _photosMode ? _loadPhotos() : _datesFor(_camera),
             icon: const Icon(Icons.video_library_outlined),
-            label: Text(_busy ? lang.t('scanning') : lang.t('dvrLoad')),
+            label: Text(_busy ? lang.t('dvrWake') : lang.t('dvrLoad')),
           ),
           if (_error != null) ...[
             const SizedBox(height: 12),
@@ -177,7 +244,7 @@ class _DvrScreenState extends State<DvrScreen> {
                   ChoiceChip(
                     label: Text(date),
                     selected: _date == date,
-                    onSelected: (_) => _pickDate(date),
+                    onSelected: (_) => _photosMode ? setState(() => _date = date) : _pickDate(date),
                   ),
               ],
             ),
@@ -199,7 +266,7 @@ class _DvrScreenState extends State<DvrScreen> {
               ],
             ),
           ],
-          for (final clip in _clips)
+          for (final clip in (_photosMode && _date != null) ? _clips.where((clip) => clipDay(clip.name) == _date) : _clips)
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.play_circle_fill_rounded, color: ZcColors.cyan),

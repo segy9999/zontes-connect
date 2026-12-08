@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/protocol/bike_control_client.dart';
 import 'package:zontes_connect/core/protocol/zontes_identity.dart';
+import 'package:zontes_connect/core/platform/ride_place.dart';
 import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
+import 'package:zontes_connect/services/scooter_remote.dart';
 import 'package:zontes_connect/core/storage/credentials_store.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/scan/qr_scan_screen.dart';
@@ -20,6 +23,8 @@ class BikeControlScreen extends StatefulWidget {
 
 class _BikeControlScreenState extends State<BikeControlScreen> {
   String? _qr;
+  String? _volts;
+  final _pin = TextEditingController(text: NConnectZontesConstants.knownBluetoothPin);
 
   @override
   void initState() {
@@ -27,10 +32,20 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     final saved = await widget.store.loadBikeQr();
-    if (!mounted || saved == null) return;
-    setState(() => _qr = saved);
+    final pin = await widget.store.loadPin();
+    if (!mounted) return;
+    setState(() {
+      _qr = saved;
+      if (pin != null && pin.isNotEmpty) _pin.text = pin;
+    });
   }
 
   Future<void> _scan() async {
@@ -51,27 +66,97 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
     setState(() => _qr = raw);
   }
 
-  Future<void> _send(Future<void> Function() action, String label) async {
+  Future<void> _send(Future<void> Function() action, String label, {bool park = false}) async {
     final qr = _qr;
+    final lang = ZcLang.of(context);
     if (qr == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ZcLang.of(context).t('scanFirst'))),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t('scanFirst'))));
       return;
     }
+    final pin = _pin.text.trim();
+    if (pin.length == 6) await widget.client.rememberPin(pin);
     try {
-      await widget.client.pairFromQrPayload(
-        qr,
-        pin6: NConnectZontesConstants.knownBluetoothPin,
-      );
+      await widget.client.pairFromQrPayload(qr, pin6: pin);
       await action();
     } on BikeCommandException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ZcLang.of(context).t(error.code))));
+      if (error.code == 'rejected') {
+        final next = await _askPin(lang);
+        if (next != null) {
+          _pin.text = next;
+          await widget.client.rememberPin(next);
+        }
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t(error.code))));
       return;
+    }
+    if (park) {
+      final spot = await rememberParking();
+      if (mounted) {
+        final scope = context.dependOnInheritedWidgetOfExactType<RemoteScope>()?.notifier;
+        if (scope != null && spot != null) scope.showParking(spot);
+      }
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(label)));
+  }
+
+  Future<String?> _askPin(ZcLang lang) {
+    final field = TextEditingController(text: _pin.text);
+    return showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: ZcColors.card,
+        title: Text(lang.t('pinTitle')),
+        content: TextField(
+          controller: field,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(hintText: lang.t('pinHint')),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, field.text.trim().length == 6 ? field.text.trim() : null),
+            child: Text(lang.t('pinSave')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _light(int mode, int red, int green, int blue) {
+    return _send(() => widget.client.setAccentLight(mode, red, green, blue), ZcLang.of(context).t('cmdSent'));
+  }
+
+  String _voltLabel(ZcLang lang) {
+    final raw = _volts;
+    if (raw == null) return lang.t('voltTap');
+    if (raw == 'none') return lang.t('voltNone');
+    final value = double.tryParse(raw);
+    if (value == null) return lang.t('voltTap');
+    return '$raw V · ${value >= 12 ? lang.t('voltGood') : lang.t('voltWeak')}';
+  }
+
+  Future<void> _measure() async {
+    final lang = ZcLang.of(context);
+    try {
+      final qr = _qr;
+      if (qr == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t('scanFirst'))));
+        return;
+      }
+      await widget.client.pairFromQrPayload(qr, pin6: _pin.text.trim());
+      final value = await widget.client.readPackVoltage();
+      if (!mounted) return;
+      setState(() => _volts = value?.toStringAsFixed(1) ?? 'none');
+      final remote = context.dependOnInheritedWidgetOfExactType<RemoteScope>()?.notifier;
+      if (remote != null) remote.showPackVolts(value);
+    } on BikeCommandException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t(error.code))));
+    }
   }
 
   @override
@@ -80,7 +165,7 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
     final linked = _qr != null;
     final actions = [
       (Icons.power_settings_new_rounded, ZcColors.cyan, lang.t('powerOn'), lang.t('powerOnSub'), () => _send(widget.client.unlock, lang.t('sentOn'))),
-      (Icons.power_settings_new_rounded, ZcColors.red, lang.t('powerOff'), lang.t('powerOffSub'), () => _send(widget.client.lock, lang.t('sentOff'))),
+      (Icons.power_settings_new_rounded, ZcColors.red, lang.t('powerOff'), lang.t('powerOffSub'), () => _send(widget.client.lock, lang.t('sentOff'), park: true)),
       (Icons.local_gas_station_rounded, ZcColors.orange, lang.t('openTank'), lang.t('fuelTank'), () => _send(widget.client.openFuelCap, lang.t('sentTank'))),
       (Icons.inventory_2_outlined, ZcColors.purple, lang.t('openTrunk'), lang.t('storageBox'), () => _send(widget.client.openTrunk, lang.t('sentTrunk'))),
     ];
@@ -121,12 +206,99 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
               onTap: () => _send(widget.client.findInParkingLot, lang.t('sentFind')),
             ),
           ),
+          const SizedBox(height: 16),
+          Text(lang.t('lightsTitle'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _LightDot(const Color(0xFFFF2D2D), lang.t('lightRed'), () => _light(1, 255, 0, 0)),
+              _LightDot(const Color(0xFF21E6A0), lang.t('lightGreen'), () => _light(1, 0, 255, 0)),
+              _LightDot(const Color(0xFF1C8CFF), lang.t('lightBlue'), () => _light(1, 0, 100, 255)),
+              _LightDot(const Color(0xFFF5C451), lang.t('lightYellow'), () => _light(1, 255, 230, 0)),
+              _LightDot(Colors.white, lang.t('lightWhite'), () => _light(1, 255, 255, 255)),
+              _LightChip(lang.t('lightRainbow'), () => _light(5, 0, 0, 0)),
+              _LightChip(lang.t('lightBreath'), () => _light(2, 255, 0, 0)),
+              _LightChip(lang.t('lightOff'), () => _light(0, 0, 0, 0)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          ListTile(
+            tileColor: ZcColors.card,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: ZcColors.line)),
+            leading: const Icon(Icons.battery_charging_full_rounded, color: ZcColors.gold),
+            title: Text(lang.t('voltTitle'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+            subtitle: Text(_voltLabel(lang), style: const TextStyle(color: ZcColors.sub)),
+            onTap: _measure,
+          ),
+          const SizedBox(height: 16),
+          Text(lang.t('pinTitle'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _pin,
+            keyboardType: TextInputType.number,
+            maxLength: 6,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+            decoration: InputDecoration(
+              hintText: lang.t('pinHint'),
+              filled: true,
+              fillColor: ZcColors.card,
+              counterStyle: const TextStyle(color: ZcColors.sub),
+            ),
+          ),
           const SizedBox(height: 14),
           Text(linked ? lang.t('qrReady') : lang.t('qrMissing'), style: TextStyle(color: linked ? ZcColors.ok : ZcColors.gold)),
           const SizedBox(height: 8),
           OutlinedButton(onPressed: _scan, child: Text(linked ? lang.t('changeQr') : lang.t('scanControl'))),
         ],
       ),
+    );
+  }
+}
+
+class _LightDot extends StatelessWidget {
+  const _LightDot(this.color, this.label, this.onTap);
+
+  final Color color;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Column(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle, boxShadow: [BoxShadow(color: color.withValues(alpha: 0.7), blurRadius: 10)]),
+          ),
+          const SizedBox(height: 4),
+          Text(label, style: const TextStyle(color: ZcColors.sub, fontSize: 10)),
+        ],
+      ),
+    );
+  }
+}
+
+class _LightChip extends StatelessWidget {
+  const _LightChip(this.label, this.onTap);
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ActionChip(
+      label: Text(label),
+      backgroundColor: ZcColors.card,
+      side: const BorderSide(color: ZcColors.line),
+      labelStyle: const TextStyle(color: Colors.white),
+      onPressed: onTap,
     );
   }
 }
