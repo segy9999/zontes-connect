@@ -1,40 +1,56 @@
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
 import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
 
-/// يحلّل محتوى QR الخريطة من شاشة Zontes.
-/// التنسيق الفعلي يُستخرج من الهندسة العكسية — هنا تخمينات شائعة لـ WIFI:T:…
+/// QR الشاشة الرئيسية. NConnect بيقبل WIFI: ورابط Carbit اللي فيه ssid و pwd.
 class WifiQrParser {
   ZontesDashWifiCredentials? parse(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return null;
 
-    // WIFI:T:WPA;S:ZT_xxxxx;P:password;;
-    if (trimmed.startsWith('WIFI:')) {
+    if (trimmed.toUpperCase().startsWith('WIFI:')) {
       final ssid = _extract(trimmed, 'S:');
       final password = _extract(trimmed, 'P:');
       if (ssid != null && ssid.isNotEmpty) {
-        final pass = (password == null || password.isEmpty)
-            ? NConnectZontesConstants.knownDashWifiPassword
-            : password;
-        return ZontesDashWifiCredentials(
-          ssid: ssid,
-          password: pass,
-          scannedAt: DateTime.now(),
-        );
+        return _creds(ssid, password);
       }
     }
 
-    // JSON احتياطي
-    if (trimmed.startsWith('{')) {
+    final query = _query(trimmed);
+    if (query == null) return null;
+    final ssid = _filled(query['ssid']) ?? _filled(query['name']);
+    if (ssid == null) return null;
+    return _creds(ssid, _filled(query['pwd']) ?? _filled(query['password']));
+  }
+
+  ZontesDashWifiCredentials _creds(String ssid, String? password) {
+    final pass = (password == null || password.isEmpty) ? NConnectZontesConstants.knownDashWifiPassword : password;
+    return ZontesDashWifiCredentials(ssid: ssid, password: pass, scannedAt: DateTime.now());
+  }
+
+  Map<String, String>? _query(String raw) {
+    final mark = raw.indexOf('?');
+    if (mark < 0) return null;
+    var body = raw.substring(mark + 1);
+    final hash = body.indexOf('#');
+    if (hash >= 0) body = body.substring(0, hash);
+    if (body.isEmpty) return null;
+    final map = <String, String>{};
+    for (final part in body.split('&')) {
+      final split = part.indexOf('=');
+      if (split <= 0) continue;
+      final key = part.substring(0, split).toLowerCase();
+      var value = part.substring(split + 1);
       try {
-        // تجنّب استيراد dart:convert في المستقبل إن أردت توسيعه
-        return null;
-      } catch (_) {
-        return null;
-      }
+        value = Uri.decodeComponent(value);
+      } catch (_) {}
+      map[key] = value;
     }
+    return map.isEmpty ? null : map;
+  }
 
-    return null;
+  String? _filled(String? value) {
+    if (value == null || value.trim().isEmpty) return null;
+    return value.trim();
   }
 
   String? _extract(String wifi, String key) {

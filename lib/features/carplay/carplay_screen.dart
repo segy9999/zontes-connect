@@ -1,18 +1,42 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
-import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
+import 'package:zontes_connect/core/models/wifi_credentials.dart';
 import 'package:zontes_connect/core/storage/credentials_store.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/ride/ride_connect_screen.dart';
 
-class CarPlayScreen extends StatelessWidget {
+class CarPlayScreen extends StatefulWidget {
   const CarPlayScreen({super.key});
+
+  @override
+  State<CarPlayScreen> createState() => _CarPlayScreenState();
+}
+
+class _CarPlayScreenState extends State<CarPlayScreen> {
+  final _store = CredentialsStore();
+  ZontesDashWifiCredentials? _creds;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final saved = await _store.loadWifi();
+    if (!mounted) return;
+    setState(() => _creds = saved);
+  }
 
   @override
   Widget build(BuildContext context) {
     final lang = ZcLang.of(context);
-    final password = NConnectZontesConstants.knownDashWifiPassword;
+    final creds = _creds;
+    final ssid = creds?.ssid ?? lang.t('needQr');
+    final password = creds?.password ?? '12345678';
     return Scaffold(
       backgroundColor: ZcColors.bg,
       appBar: AppBar(title: Text(lang.t('carplay'))),
@@ -41,8 +65,8 @@ class CarPlayScreen extends StatelessWidget {
           ListTile(
             tileColor: ZcColors.card,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            leading: const Icon(Icons.wifi_password_rounded, color: ZcColors.cyan),
-            title: Text(lang.t('dashWifi'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+            leading: const Icon(Icons.wifi_rounded, color: ZcColors.cyan),
+            title: Text(ssid, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
             subtitle: Text(password, style: const TextStyle(color: ZcColors.cyan, fontWeight: FontWeight.w800)),
             trailing: IconButton(
               onPressed: () {
@@ -54,12 +78,23 @@ class CarPlayScreen extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           FilledButton.icon(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => RideConnectScreen(store: CredentialsStore())),
-            ),
+            onPressed: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => RideConnectScreen(store: _store)),
+              );
+              await _load();
+            },
             icon: const Icon(Icons.qr_code_scanner_rounded),
             label: Text(lang.t('connectDash')),
           ),
+          if (Platform.isIOS && creds != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: openIosWifiSettings,
+              icon: const Icon(Icons.settings_rounded),
+              label: const Text('افتح واي فاي الآيفون'),
+            ),
+          ],
         ],
       ),
     );

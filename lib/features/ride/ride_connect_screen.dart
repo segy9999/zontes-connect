@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
+import 'package:zontes_connect/core/protocol/zontes_identity.dart';
 import 'package:zontes_connect/core/protocol/zontes_link_session.dart';
 import 'package:zontes_connect/core/qr/wifi_qr_parser.dart';
 import 'package:zontes_connect/core/storage/credentials_store.dart';
@@ -8,6 +12,13 @@ import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/scan/qr_scan_screen.dart';
+
+Future<void> openIosWifiSettings() async {
+  for (final raw in ['App-Prefs:WIFI', 'App-Prefs:root=WIFI', 'prefs:root=WIFI']) {
+    final uri = Uri.parse(raw);
+    if (await canLaunchUrl(uri) && await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+  }
+}
 
 class RideConnectScreen extends StatefulWidget {
   const RideConnectScreen({super.key, required this.store});
@@ -65,13 +76,31 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
 
     final creds = _parser.parse(raw);
     if (creds == null) {
+      final lockCode = ZontesIdentity.parse(raw) != null;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('ده كود التحكم في السكوتر. كار بلاي والخريطة شكل العداد من كود الشاشة الرئيسية.')),
+        SnackBar(
+          content: Text(
+            lockCode
+                ? 'ده كود الفتح والقفل. كار بلاي من كود الشاشة الرئيسية اللي مكتوب عليه Zontes Smart APP.'
+                : 'الكود ده مش فيه اسم شبكة الشاشة.',
+          ),
+        ),
       );
       return;
     }
 
     await widget.store.saveWifi(creds);
+    await Clipboard.setData(ClipboardData(text: creds.password));
+    if (!mounted) return;
+    setState(() => _ssid = creds.ssid);
+    if (Platform.isIOS) {
+      await openIosWifiSettings();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('ادخل شبكة ${creds.ssid} من الواي فاي. الباسورد ${creds.password} واتسجل. كار بلاي بيبدأ من شاشة السكوتر بعد الاتصال.')),
+      );
+      return;
+    }
     await _run(creds);
   }
 
@@ -133,13 +162,13 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
             const SizedBox(height: 12),
             OutlinedButton(
               onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                final copied = lang.t('copied');
                 final creds = await widget.store.loadWifi();
                 if (creds == null || !mounted) return;
                 await Clipboard.setData(ClipboardData(text: creds.password));
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(lang.t('copied'))),
-                );
+                messenger.showSnackBar(SnackBar(content: Text(copied)));
               },
               child: Text(lang.t('copyPass')),
             ),

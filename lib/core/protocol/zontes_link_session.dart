@@ -8,15 +8,13 @@ import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
 
 /// نفس ترتيب NConnect 0.14.3 للوصول لشاشة Zontes (من سلاسل `classes.dex`):
 ///
-/// 1. اقبل شبكة الشاشة فقط: `^(ylfk|zt[_-]?|zontes)`
+/// 1. اسم الشبكة والباسورد من QR الشاشة الرئيسية (رابط Carbit أو WIFI:)
 /// 2. ادخل الـ Wi‑Fi (مش Wi‑Fi Direct / مش المنفذ 10711)
 /// 3. استكشف عنوان الشاشة (`carbit_scout`)
 /// 4. افتح **TCP 10930** — مسار Carbit PXC
 /// 5. انتظر ACK حتى 6 ثوانٍ (`carbit-accept` / `carbit-beat`)
 class ZontesLinkSession {
   ZontesLinkSession();
-
-  static final bikeSsid = RegExp(r'^(ylfk|zt[_-]?|zontes)', caseSensitive: false);
 
   /// عناوين ظهرت حرفياً في NConnect؛ الأولوية لبوابة الشبكة الحالية ثم 192.168.3.1
   static const scoutHosts = <String>[
@@ -42,14 +40,7 @@ class ZontesLinkSession {
       _emit(LinkPhase.failed, 'محتاج صلاحية البلوتوث والمكان والواي فاي');
       return;
     }
-    _emit(LinkPhase.checkSsid, 'فحص اسم الشبكة ${creds.ssid}');
-    if (!bikeSsid.hasMatch(creds.ssid.trim())) {
-      _emit(
-        LinkPhase.failed,
-        'NConnect يتجاهل أي Wi‑Fi مش بتاع الشاشة (ZT_ / ylfk / zontes). امسح QR الـ iOS.',
-      );
-      return;
-    }
+    _emit(LinkPhase.checkSsid, 'شبكة الشاشة ${creds.ssid}');
 
     if (Platform.isIOS) {
       _emit(

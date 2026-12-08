@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:zontes_connect/core/protocol/map_wifi_client.dart';
+import 'package:zontes_connect/core/protocol/zontes_identity.dart';
 import 'package:zontes_connect/core/qr/wifi_qr_parser.dart';
 import 'package:zontes_connect/core/storage/credentials_store.dart';
 
@@ -31,9 +32,11 @@ class _MapWifiScreenState extends State<MapWifiScreen> {
     if (creds == null) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'لم يُفهم QR — جرّب QR iOS على الشاشة حتى على Android',
+            ZontesIdentity.parse(code) != null
+                ? 'ده كود الفتح والقفل. كار بلاي من كود الشاشة الرئيسية.'
+                : 'الكود ده مش فيه اسم شبكة الشاشة.',
           ),
         ),
       );
