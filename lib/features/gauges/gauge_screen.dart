@@ -67,7 +67,9 @@ class _ThemeCard extends StatelessWidget {
               child: gaugeFace(
                 style: style,
                 compact: false,
-                battery: ScooterRemote.battery,
+                battery: ScooterRemote.phoneBattery,
+                tyreFront: ScooterRemote.tyreFront,
+                tyreRear: ScooterRemote.tyreRear,
                 photoPath: remote.photoPath,
                 photoScale: remote.photoScale,
               ),
@@ -154,7 +156,9 @@ class _Split extends StatelessWidget {
           child: gaugeFace(
             style: style,
             compact: true,
-            battery: ScooterRemote.battery,
+            battery: ScooterRemote.phoneBattery,
+            tyreFront: ScooterRemote.tyreFront,
+            tyreRear: ScooterRemote.tyreRear,
             photoPath: remote.photoPath,
             photoScale: remote.photoScale,
           ),

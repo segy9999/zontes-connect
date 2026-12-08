@@ -340,7 +340,7 @@ class _Hero extends StatelessWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    _Stat(icon: Icons.battery_charging_full_rounded, color: ZcColors.ok, value: '${ScooterRemote.battery}%', label: lang.t('battery')),
+                    _Stat(icon: Icons.battery_charging_full_rounded, color: ZcColors.ok, value: '${ScooterRemote.phoneBattery}%', label: lang.t('battery')),
                     _Stat(icon: Icons.speed_rounded, color: ZcColors.cyan, value: '${ScooterRemote.speed} ${lang.t('speedUnit')}', label: lang.t('speed')),
                     _Stat(icon: Icons.route_rounded, color: ZcColors.blue, value: '${ScooterRemote.rangeKm} ${lang.t('rangeUnit')}', label: lang.t('range')),
                   ],

@@ -41,7 +41,9 @@ class DashPreview extends StatelessWidget {
               gaugeFace(
                 style: style,
                 compact: compact,
-                battery: ScooterRemote.battery,
+                battery: ScooterRemote.phoneBattery,
+                tyreFront: ScooterRemote.tyreFront,
+                tyreRear: ScooterRemote.tyreRear,
                 photoPath: photoPath,
                 photoScale: photoScale,
               ),

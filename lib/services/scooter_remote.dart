@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zontes_connect/core/protocol/bike_control_client.dart';
@@ -27,7 +30,7 @@ class RideLog {
   final int seconds;
 }
 
-class ScooterRemote extends ChangeNotifier {
+class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
   LinkState link = LinkState.disconnected;
   ScooterPower power = ScooterPower.off;
   DashStyle dash = DashStyle.vice;
@@ -35,7 +38,9 @@ class ScooterRemote extends ChangeNotifier {
   double photoScale = 1;
   final rides = <RideLog>[];
 
-  static const battery = 78;
+  static int phoneBattery = 0;
+  static String tyreFront = '--';
+  static String tyreRear = '--';
   static const speed = 0;
   static const rangeKm = 120;
 
@@ -46,6 +51,22 @@ class ScooterRemote extends ChangeNotifier {
 
   ScooterRemote({BleBikeControlClient? bike}) : _bike = bike ?? zontesBike {
     _bike.addListener(_onBikeLink);
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_readPhoneBattery());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_readPhoneBattery());
+  }
+
+  Future<void> _readPhoneBattery() async {
+    try {
+      final level = await Battery().batteryLevel;
+      if (level == phoneBattery) return;
+      phoneBattery = level;
+      notifyListeners();
+    } catch (_) {}
   }
 
   static const _dashKey = 'zc_remote_dash';
@@ -199,6 +220,7 @@ class ScooterRemote extends ChangeNotifier {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _bike.removeListener(_onBikeLink);
     super.dispose();
   }

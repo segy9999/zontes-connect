@@ -15,6 +15,8 @@ Widget gaugeFace({
   required DashStyle style,
   required bool compact,
   required int battery,
+  String tyreFront = '--',
+  String tyreRear = '--',
   String? photoPath,
   double photoScale = 1,
 }) {
@@ -33,7 +35,26 @@ Widget gaugeFace({
     color: const Color(0xFF07080C),
     child: FittedBox(
       fit: BoxFit.contain,
-      child: SizedBox(width: 360, height: 200, child: face),
+      child: SizedBox(
+        width: 360,
+        height: 200,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            face,
+            Positioned(
+              left: 10,
+              right: 10,
+              top: 8,
+              child: Text(
+                '$battery%    F $tyreFront    R $tyreRear',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800, shadows: [Shadow(blurRadius: 6)]),
+              ),
+            ),
+          ],
+        ),
+      ),
     ),
   );
 }
