@@ -15,8 +15,9 @@ DashTelem? parseDashTelem(String raw) {
   final text = raw.replaceAll('\u0000', '').trim();
   final telem = text.contains('NC_TELEM|');
   final theme = text.contains('NC_THEME_OK|');
-  if (!telem && !theme) return null;
-  final body = text.substring(text.indexOf(telem ? 'NC_TELEM|' : 'NC_THEME_OK|'));
+  final bare = !telem && !theme && (text.contains('spd=') || text.contains('rpm=') || text.contains('fb=') || text.contains('rb='));
+  if (!telem && !theme && !bare) return null;
+  final body = telem || theme ? text.substring(text.indexOf(telem ? 'NC_TELEM|' : 'NC_THEME_OK|')) : '|$text';
 
   String? field(String key) {
     final mark = '|$key=';

@@ -161,7 +161,7 @@ Future<void> _pollTelem(int epoch) async {
     if (epoch != _meterEpoch) return;
     final text = await pollDashTelem(lan.host);
     if (epoch != _meterEpoch || text == null) return;
-    final packet = parseDashTelem(text);
+    final packet = parseDashTelem(text) ?? parseCarbitVehicleJson(text);
     if (packet == null) return;
     await _applyTelem(packet);
   } catch (_) {

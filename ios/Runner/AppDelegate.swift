@@ -255,66 +255,69 @@ enum DashRoute {
     }.resume()
   }
 
-  /// `TELEM` على UDP 7788 من واي فاي الشاشة. الرد `NC_TELEM|` أو `NC_THEME_OK|`.
+  /// `TELEM` على UDP 7788 من عنوان الواي فاي نفسه، عشان الرد ميروحش على الـ 5G.
   static func telem(host: String, result: @escaping FlutterResult) {
-    guard prefixes.contains(where: { host.hasPrefix($0) }),
-          let port = NWEndpoint.Port(rawValue: 7788) else {
+    guard prefixes.contains(where: { host.hasPrefix($0) }) else {
       result(nil)
       return
     }
-    let params = NWParameters.udp
-    params.requiredInterfaceType = .wifi
-    params.prohibitExpensivePaths = false
-    let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: params)
-    let queue = DispatchQueue(label: "zontes.telem")
-    let once = NSLock()
-    var didFinish = false
-    func finish(_ text: String?) {
-      once.lock()
-      if didFinish {
-        once.unlock()
-        return
-      }
-      didFinish = true
-      once.unlock()
-      connection.cancel()
+    DispatchQueue.global(qos: .userInitiated).async {
+      let text = udpTelem(host: host)
       DispatchQueue.main.async { result(text) }
     }
-    func pull(_ attemptPing: Bool) {
-      connection.receiveMessage { data, _, _, _ in
-        if let data, let text = String(data: data, encoding: .utf8),
-           text.contains("NC_TELEM|") || text.contains("NC_THEME_OK|") {
-          finish(text)
-          return
-        }
-        if attemptPing {
-          connection.send(content: Data("PING".utf8), completion: .contentProcessed { _ in
-            pull(false)
-          })
-          return
-        }
-        finish(nil)
+  }
+
+  private static func udpTelem(host: String) -> String? {
+    let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+    if fd < 0 { return nil }
+    defer { close(fd) }
+    var local = sockaddr_in()
+    local.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    local.sin_family = sa_family_t(AF_INET)
+    local.sin_port = 0
+    if let addr = wifiAddress() {
+      _ = addr.withCString { inet_pton(AF_INET, $0, &local.sin_addr) }
+    }
+    let bound = withUnsafePointer(to: &local) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
       }
     }
-    connection.stateUpdateHandler = { state in
-      switch state {
-      case .ready:
-        connection.send(content: Data("TELEM".utf8), completion: .contentProcessed { error in
-          if error != nil {
-            finish(nil)
-            return
+    if bound != 0 { return nil }
+    var dest = sockaddr_in()
+    dest.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    dest.sin_family = sa_family_t(AF_INET)
+    dest.sin_port = UInt16(7788).bigEndian
+    guard host.withCString({ inet_pton(AF_INET, $0, &dest.sin_addr) }) == 1 else { return nil }
+    var wait = timeval(tv_sec: 0, tv_usec: 700_000)
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+    func send(_ words: String) {
+      let bytes = Array(words.utf8)
+      _ = bytes.withUnsafeBufferPointer { buffer in
+        withUnsafePointer(to: &dest) {
+          $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.sendto(fd, buffer.baseAddress, buffer.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
           }
-          pull(true)
-          queue.asyncAfter(deadline: .now() + 1.2) { finish(nil) }
-        })
-      case .failed:
-        finish(nil)
-      default:
-        break
+        }
       }
     }
-    connection.start(queue: queue)
-    queue.asyncAfter(deadline: .now() + 2.0) { finish(nil) }
+    func take() -> String? {
+      var buffer = [UInt8](repeating: 0, count: 2048)
+      let count = Darwin.recv(fd, &buffer, buffer.count, 0)
+      if count <= 0 { return nil }
+      let text = String(bytes: buffer.prefix(count), encoding: .utf8)
+        ?? String(bytes: buffer.prefix(count), encoding: .isoLatin1)
+      guard let text else { return nil }
+      let flat = text.replacingOccurrences(of: "\0", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+      if flat.contains("spd=") || flat.contains("rpm=") || flat.contains("NC_TELEM") || flat.contains("NC_THEME") || flat.contains("\"speed\"") || flat.contains("rotarySpeed") {
+        return flat
+      }
+      return nil
+    }
+    send("TELEM")
+    if let text = take() { return text }
+    send("PING")
+    return take()
   }
 
   /// الملف بيتجاب من واي فاي الشاشة حتى لو الـ 5G هو المسار الافتراضي.
