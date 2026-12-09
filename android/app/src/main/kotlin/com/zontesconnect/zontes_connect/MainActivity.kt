@@ -18,6 +18,9 @@ import java.net.Inet4Address
 import java.net.InetAddress
 
 class MainActivity : FlutterActivity() {
+    private var shareChannel: MethodChannel? = null
+    private var pendingShare: String? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zontes_connect/lan")
@@ -76,6 +79,37 @@ class MainActivity : FlutterActivity() {
                     result.success(level * 100 / scale)
                 }
             }
+        shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zontes_connect/share").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "take" -> {
+                        val text = pendingShare
+                        pendingShare = null
+                        result.success(text)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+        captureShare(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureShare(intent)
+    }
+
+    private fun captureShare(intent: Intent?) {
+        if (intent == null) return
+        val text = when (intent.action) {
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_VIEW -> intent.dataString
+            else -> null
+        }?.trim().orEmpty()
+        if (text.isEmpty()) return
+        pendingShare = text
+        shareChannel?.invokeMethod("maps", text)
     }
 
     private fun connectivity(): ConnectivityManager? = getSystemService(ConnectivityManager::class.java)

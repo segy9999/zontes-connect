@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
-/// على iOS: عداد وسرعة GPS وخرائط أبل، متشفّرة H.264. مش تسجيل الشاشة ومش خرائط جوجل.
+/// على iOS: عداد وسرعة السكوتر/GPS وخريطة شوارع للشاشة، متشفّرة H.264. الوجهة بتيجي من خرائط Google على الموبايل.
 const _channel = MethodChannel('zontes_connect/capture');
 
 Future<bool> prepareCarbitCapture() async {
@@ -46,7 +46,7 @@ Future<void> stopCarbitCapture() async {
   } catch (_) {}
 }
 
-/// سرعة ولفات وضغط كاوتش من باكتة السكوتر، وصورة العداد، ووجهة خرائط أبل.
+/// سرعة ولفات وضغط كاوتش من باكتة السكوتر، وصورة العداد، ووجهة من خرائط Google.
 Future<void> setCarbitMeter({
   required int speedKmh,
   int rpm = 0,

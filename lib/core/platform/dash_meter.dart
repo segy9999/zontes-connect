@@ -39,6 +39,7 @@ StreamSubscription<Position>? _speedSub;
 Timer? _telemTimer;
 var _telemBusy = false;
 var _meterEpoch = 0;
+DateTime? _telemAt;
 
 /// `map` خريطة لوحدها، `gauge` عداد لوحده، وغير كده الاتنين في إطار الشاشة.
 String dashLayoutName(String? raw) {
@@ -188,6 +189,9 @@ void ingestCarbitFrame(int cmd, List<int> body) {
 
 Future<void> _applyTelem(DashTelem packet) async {
   var changed = false;
+  if (packet.speedKmh != null || packet.rpm != null || packet.frontBar != null || packet.rearBar != null) {
+    _telemAt = DateTime.now();
+  }
   if (packet.speedKmh != null) {
     final speed = vehicleKmh(packet.speedKmh);
     if (speed != _speedKmh) {
@@ -215,6 +219,12 @@ Future<void> _applyTelem(DashTelem packet) async {
   if (changed) await _pushMeter();
 }
 
+bool _telemFresh() {
+  final at = _telemAt;
+  if (at == null) return false;
+  return DateTime.now().difference(at) < const Duration(seconds: 3);
+}
+
 Future<void> _watchSpeed(int epoch) async {
   try {
     final permission = await Geolocator.checkPermission();
@@ -238,8 +248,17 @@ Future<void> _watchSpeed(int epoch) async {
     ).listen((pos) {
       if (epoch != _meterEpoch) return;
       final moved = _shifted(pos);
-      if (!moved && _lat != null) return;
-      _remember(pos, force: moved);
+      var changed = moved || _lat == null;
+      _remember(pos, force: moved || _lat == null);
+      // زي NConnect: لو السكوتر مبعتش سرعة، نعرض سرعة GPS بدل ما العداد يفضل صفر.
+      if (!_telemFresh()) {
+        final gps = kmhFromPosition(pos);
+        if (gps != _speedKmh) {
+          _speedKmh = gps;
+          changed = true;
+        }
+      }
+      if (!changed) return;
       unawaited(_pushMeter());
     }, onError: (Object _) {});
     if (epoch != _meterEpoch) {

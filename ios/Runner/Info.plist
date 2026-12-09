@@ -8,6 +8,17 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>Zontes Connect</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.zontesconnect.maps</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>zontesconnect</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -33,7 +44,7 @@
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>بلوتوث السكوتر: تشغيل وإيقاف وفتح الشنطة والتانك وزمارة لقي السكوتر</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>المكان مطلوب عشان واي فاي شاشة السكوتر وخرائط أبل على العداد</string>
+	<string>المكان مطلوب عشان واي فاي شاشة السكوتر وخرائط Google على العداد</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>المكان مطلوب عشان الخريطة تفضل على شاشة السكوتر والرحلة شغالة</string>
 	<key>NSBonjourServices</key>
@@ -147,6 +158,8 @@
 	<array>
 		<string>App-Prefs</string>
 		<string>prefs</string>
+		<string>comgooglemaps</string>
+		<string>googlechromes</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

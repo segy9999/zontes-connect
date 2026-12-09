@@ -162,8 +162,9 @@ void main() {
     expect(dashFaceFor('radar').accent, 0x39FF14);
   });
 
-  test('speed stays 0 until a scooter packet, GPS does not drive it', () {
-    expect(kmhFromFix(speedMps: 18 / 3.6, accuracyMeters: 8), 0);
+  test('GPS speed fills the gauge when scooter telem is missing, like NConnect', () {
+    expect(kmhFromFix(speedMps: 18 / 3.6, accuracyMeters: 8), 18);
+    expect(kmhFromFix(speedMps: 18 / 3.6, accuracyMeters: 80), 0);
     expect(kmhFromFix(speedMps: double.nan, accuracyMeters: 5), 0);
     expect(vehicleKmh(null), 0);
     expect(vehicleKmh(27), 27);
@@ -179,7 +180,7 @@ void main() {
       speed: 18 / 3.6,
       speedAccuracy: 1,
     );
-    expect(kmhFromPosition(moving), 0);
+    expect(kmhFromPosition(moving), 18);
     final tires = parseTireBars([1, 0, 23, 30, 80]);
     expect(tires.front, 2.3);
     expect(tires.rear, isNull);

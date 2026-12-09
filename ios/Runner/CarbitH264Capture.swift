@@ -453,10 +453,12 @@ final class CarbitH264Capture: NSObject {
     host.rootViewController = root
     let map = MKMapView(frame: host.bounds)
     map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    map.mapType = .hybrid
+    // زي NConnect: خريطة شوارع (Google/OpenFreeMap style)، مش قمر صناعي hybrid.
+    map.mapType = .standard
     map.pointOfInterestFilter = .includingAll
     map.showsBuildings = true
     map.showsCompass = false
+    map.showsTraffic = true
     map.delegate = self
     root.view.addSubview(map)
     mapHost = host
@@ -540,7 +542,7 @@ final class CarbitH264Capture: NSObject {
     options.region = map.region
     options.size = pixel
     options.scale = 1
-    options.mapType = .hybrid
+    options.mapType = .standard
     options.showsBuildings = true
     options.pointOfInterestFilter = .includingAll
     snapshotter?.cancel()
@@ -622,7 +624,13 @@ final class CarbitH264Capture: NSObject {
     rear: Double?,
     accent: (CGFloat, CGFloat, CGFloat)
   ) {
-    let box = CGRect(x: 16, y: 14, width: min(280, canvas.width * 0.46), height: canvas.height * 0.34)
+    let boxH = canvas.height * 0.34
+    let box = CGRect(
+      x: 16,
+      y: canvas.height * 0.5 - boxH * 0.5,
+      width: min(280, canvas.width * 0.46),
+      height: boxH
+    )
     context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.55))
     context.addPath(CGPath(roundedRect: box, cornerWidth: 12, cornerHeight: 12, transform: nil))
     context.fillPath()
@@ -635,12 +643,13 @@ final class CarbitH264Capture: NSObject {
 
   private func drawRpm(in context: CGContext, gauge: CGRect, rpm: Int, accent: (CGFloat, CGFloat, CGFloat)) {
     let ink = CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 1)
-    draw("\(rpm) rpm", at: CGPoint(x: gauge.midX, y: gauge.minY + gauge.height * 0.34), size: gauge.height * 0.07, context: context, color: ink, center: true)
+    // تحت السرعة في نص الشاشة، زي NConnect.
+    draw("\(rpm) rpm", at: CGPoint(x: gauge.midX, y: gauge.midY - gauge.height * 0.06), size: gauge.height * 0.07, context: context, color: ink, center: true)
   }
 
   private func drawTires(in context: CGContext, gauge: CGRect, front: Double?, rear: Double?, accent: (CGFloat, CGFloat, CGFloat)) {
     let ink = CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 1)
-    draw(tireLine(front: front, rear: rear), at: CGPoint(x: gauge.midX, y: gauge.minY + gauge.height * 0.42), size: gauge.height * 0.055, context: context, color: ink, center: true)
+    draw(tireLine(front: front, rear: rear), at: CGPoint(x: gauge.midX, y: gauge.midY - gauge.height * 0.16), size: gauge.height * 0.055, context: context, color: ink, center: true)
   }
 
   private func tireLine(front: Double?, rear: Double?) -> String {
@@ -722,10 +731,11 @@ final class CarbitH264Capture: NSObject {
   private func drawLiveSpeed(in context: CGContext, gauge: CGRect, speed: Int, accent: (CGFloat, CGFloat, CGFloat)) {
     let ink = CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 1)
     let shadow = CGColor(red: 0, green: 0, blue: 0, alpha: 0.85)
-    let origin = CGPoint(x: gauge.midX, y: gauge.minY + gauge.height * 0.16)
+    // السرعة في نص لوحة العداد (مش فوق الشاشة).
+    let origin = CGPoint(x: gauge.midX, y: gauge.midY + gauge.height * 0.08)
     draw("\(speed)", at: CGPoint(x: origin.x + 2, y: origin.y - 2), size: gauge.height * 0.22, context: context, color: shadow, center: true)
     draw("\(speed)", at: origin, size: gauge.height * 0.22, context: context, color: ink, center: true)
-    draw("km/h", at: CGPoint(x: gauge.midX, y: gauge.minY + gauge.height * 0.08), size: gauge.height * 0.055, context: context, color: ink, center: true)
+    draw("km/h", at: CGPoint(x: gauge.midX, y: gauge.midY - gauge.height * 0.02), size: gauge.height * 0.055, context: context, color: ink, center: true)
   }
 
   private func applyBackground(_ path: String?) {

@@ -153,8 +153,9 @@ class HomeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             _CarPlayCard(
-              title: lang.t('carplay'),
-              subtitle: lang.t('dashWifi'),
+              title: lang.t('carplayOnPhone'),
+              subtitle: lang.t('carplayHomeSub'),
+              icon: Icons.directions_car_filled_rounded,
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CarPlayScreen())),
             ),
             const SizedBox(height: 12),

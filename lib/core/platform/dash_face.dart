@@ -30,8 +30,12 @@ const dashFaces = <String, DashFace>{
 
 DashFace dashFaceFor(String? id) => dashFaces[id] ?? dashFaces['vice']!;
 
-/// سرعة العداد من باكتة السكوتر فقط. قراءة GPS ما بتغيّرش الرقم حتى لو الموبايل بيتحرك.
+/// سرعة احتياطية من GPS لما باكتة السكوتر متأخرة. NConnect بيعرض السرعة من التيليمتری الأول، والـ GPS بس لو مفيش رد.
 int kmhFromFix({required double speedMps, required double accuracyMeters}) {
-  if (!speedMps.isFinite || !accuracyMeters.isFinite) return 0;
-  return 0;
+  if (!speedMps.isFinite || speedMps < 0) return 0;
+  if (accuracyMeters.isFinite && accuracyMeters > 45) return 0;
+  final kmh = (speedMps * 3.6).round();
+  if (kmh < 2) return 0;
+  if (kmh > 350) return 350;
+  return kmh;
 }
