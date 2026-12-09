@@ -50,6 +50,8 @@ final class CarbitH264Capture: NSObject {
   private var mapTimer: DispatchSourceTimer?
   private var directions: MKDirections?
   private var routeAnchor: CLLocationCoordinate2D?
+  private var routeCoords: [CLLocationCoordinate2D] = []
+  private var snapshotter: MKMapSnapshotter?
   private let locationManager = CLLocationManager()
   private var locating = false
   private let clockFormat: DateFormatter = {
@@ -383,6 +385,23 @@ final class CarbitH264Capture: NSObject {
     if mapOnly {
       drawSpeedChip(in: context, canvas: canvas, speed: layout.speed, rpm: layout.rpm, front: layout.front, rear: layout.rear, accent: layout.accent)
     }
+    // CVPixelBuffer row 0 is the top. CGBitmapContext writes row 0 at the bottom.
+    flipRows(pixel)
+  }
+
+  private func flipRows(_ pixel: CVPixelBuffer) {
+    let rows = CVPixelBufferGetHeight(pixel)
+    let stride = CVPixelBufferGetBytesPerRow(pixel)
+    guard rows > 1, stride > 0, let base = CVPixelBufferGetBaseAddress(pixel) else { return }
+    let scratch = UnsafeMutableRawPointer.allocate(byteCount: stride, alignment: 16)
+    defer { scratch.deallocate() }
+    for row in 0..<(rows / 2) {
+      let top = base.advanced(by: row * stride)
+      let bottom = base.advanced(by: (rows - 1 - row) * stride)
+      scratch.copyMemory(from: top, byteCount: stride)
+      top.copyMemory(from: bottom, byteCount: stride)
+      bottom.copyMemory(from: scratch, byteCount: stride)
+    }
   }
 
   private func beginLocation() {
@@ -432,7 +451,7 @@ final class CarbitH264Capture: NSObject {
     host.rootViewController = root
     let map = MKMapView(frame: host.bounds)
     map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    map.mapType = .standard
+    map.mapType = .hybrid
     map.pointOfInterestFilter = .includingAll
     map.showsBuildings = true
     map.showsCompass = false
@@ -466,15 +485,19 @@ final class CarbitH264Capture: NSObject {
       map.addAnnotation(pin)
     }
     guard let center else {
+      routeCoords = []
       if let destination {
         map.setRegion(MKCoordinateRegion(center: destination, latitudinalMeters: 1400, longitudinalMeters: 1400), animated: false)
       }
+      captureMap()
       return
     }
     if destination == nil {
       map.removeOverlays(map.overlays)
       routeAnchor = nil
+      routeCoords = []
       map.setRegion(MKCoordinateRegion(center: center, latitudinalMeters: 1400, longitudinalMeters: 1400), animated: false)
+      captureMap()
       return
     }
     let moved: Bool
@@ -498,25 +521,59 @@ final class CarbitH264Capture: NSObject {
       guard let self, let route = response?.routes.first else { return }
       map.removeOverlays(map.overlays)
       map.addOverlay(route.polyline)
-      map.setVisibleMapRect(route.polyline.boundingMapRect, edgePadding: UIEdgeInsets(top: 28, left: 28, bottom: 28, right: 28), animated: false)
+      let count = route.polyline.pointCount
+      var coords = [CLLocationCoordinate2D](repeating: kCLLocationCoordinate2DInvalid, count: count)
+      route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: count))
+      self.routeCoords = coords
+      map.setVisibleMapRect(route.polyline.boundingMapRect, edgePadding: UIEdgeInsets(top: 36, left: 36, bottom: 36, right: 36), animated: false)
       self.captureMap()
     }
   }
 
+  /// لقطة MapKit عالية الدقة (هجين: طرق وأسماء)، مش رسم الشاشة ومش نافذة مخفية فاضية.
   private func captureMap() {
     guard let map = mapView, map.bounds.width > 2, map.bounds.height > 2 else { return }
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    format.opaque = true
-    let renderer = UIGraphicsImageRenderer(size: map.bounds.size, format: format)
-    let image = renderer.image { _ in
-      map.drawHierarchy(in: map.bounds, afterScreenUpdates: true)
+    let pixel = CGSize(width: map.bounds.width * 2, height: map.bounds.height * 2)
+    let options = MKMapSnapshotter.Options()
+    options.region = map.region
+    options.size = pixel
+    options.scale = 1
+    options.mapType = .hybrid
+    options.showsBuildings = true
+    options.pointOfInterestFilter = .includingAll
+    snapshotter?.cancel()
+    let shot = MKMapSnapshotter(options: options)
+    snapshotter = shot
+    let coords = routeCoords
+    shot.start { [weak self] snapshot, _ in
+      guard let self, let snapshot else { return }
+      let format = UIGraphicsImageRendererFormat()
+      format.scale = 1
+      format.opaque = true
+      let image = UIGraphicsImageRenderer(size: pixel, format: format).image { _ in
+        snapshot.image.draw(in: CGRect(origin: .zero, size: pixel))
+        guard coords.count > 1 else { return }
+        let path = UIBezierPath()
+        path.lineWidth = 12
+        path.lineJoinStyle = .round
+        path.lineCapStyle = .round
+        for (index, coord) in coords.enumerated() {
+          let point = snapshot.point(for: coord)
+          if index == 0 {
+            path.move(to: point)
+          } else {
+            path.addLine(to: point)
+          }
+        }
+        UIColor.systemBlue.setStroke()
+        path.stroke()
+      }
+      guard let cg = image.cgImage else { return }
+      self.lock.lock()
+      self.mapImage = cg
+      self.lock.unlock()
+      self.requestSync()
     }
-    guard let cg = image.cgImage else { return }
-    lock.lock()
-    mapImage = cg
-    lock.unlock()
-    requestSync()
   }
 
   private func drawAppleMap(in context: CGContext, rect: CGRect) {
@@ -528,7 +585,7 @@ final class CarbitH264Capture: NSObject {
     context.addPath(CGPath(roundedRect: flipped, cornerWidth: radius, cornerHeight: radius, transform: nil))
     context.clip()
     if let image = mapImage {
-      context.interpolationQuality = .medium
+      context.interpolationQuality = .high
       context.draw(image, in: flipped)
     } else {
       context.setFillColor(CGColor(red: 0.08, green: 0.1, blue: 0.13, alpha: 1))
@@ -702,7 +759,7 @@ final class CarbitH264Capture: NSObject {
     context.scaleBy(x: 1, y: -1)
     let flipped = CGRect(x: clip.minX, y: CGFloat(height) - clip.maxY, width: clip.width, height: clip.height)
     context.clip(to: flipped)
-    context.interpolationQuality = .medium
+    context.interpolationQuality = .high
     context.draw(image, in: CGRect(x: flipped.midX - dw / 2, y: flipped.midY - dh / 2, width: dw, height: dh))
     context.restoreGState()
   }

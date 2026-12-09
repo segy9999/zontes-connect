@@ -51,6 +51,7 @@ class ZontesLinkSession {
   var _dashCalled = false;
   var _syncClock = false;
   var _channel = '';
+  var _askTires = false;
   var _videoIndexed = false;
   var _videoIndex = 0;
   var _connecting = false;
@@ -141,6 +142,7 @@ class ZontesLinkSession {
     _dashCalled = false;
     _syncClock = false;
     _channel = '';
+    _askTires = false;
     _videoIndexed = false;
     _videoIndex = 0;
     for (final socket in _open) {
@@ -253,15 +255,27 @@ class ZontesLinkSession {
       while (!_closed) {
         final frame = await reader.next();
         if (frame == null) return;
+        ingestCarbitFrame(frame.cmd, frame.body);
         if (frame.cmd == 65536) {
           _ack(socket, frame.cmd);
           await socket.flush();
           _emit(LinkPhase.linked, 'قناة التحكم اتفتحت');
+        } else if (frame.cmd == carbitCarDataCmd) {
+          _ack(socket, frame.cmd);
+          socket.add(carbitFrame(carbitMapJsonCmd, utf8.encode(carbitMapJson)));
+          socket.add(carbitFrame(carbitMapAskCmd, const []));
+          if (_askTires) {
+            socket.add(carbitFrame(carbitTireAskCmd, utf8.encode(carbitTireAskJson)));
+          }
+          await socket.flush();
+          _emit(LinkPhase.linked, 'قناة بيانات الشاشة اتفتحت');
         } else if (frame.cmd == 65552) {
           final huid = carbitJsonField(frame.text, 'HUID') ?? '';
           final name = carbitJsonField(frame.text, 'HUName') ?? '';
           _syncClock = carbitJsonField(frame.text, 'supportSyncCorrectTime') == 'true';
           _channel = carbitJsonField(frame.text, 'channel') ?? '';
+          final support = int.tryParse(carbitJsonField(frame.text, 'supportFunction') ?? '');
+          _askTires = support != null && (support & 65536) != 0;
           socket.add(carbitFrame(frame.cmd + 1, utf8.encode(_phone.intro(huid))));
           await socket.flush();
           _emit(LinkPhase.linked, name.isEmpty ? 'الشاشة عرّفت نفسها' : 'اتصلت شاشة $name');

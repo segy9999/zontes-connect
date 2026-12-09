@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -45,7 +46,7 @@ String dashLayoutName(String? raw) {
   return 'split';
 }
 
-/// سرعة GPS بالكيلومتر، أو 0 لو الموبايل واقف أو الدقة بايظة. مفيش رقم متتحرك وهمي.
+/// مكان الخريطة من GPS. الرقم المعروض مش من هنا.
 int kmhFromPosition(Position pos) => kmhFromFix(speedMps: pos.speed, accuracyMeters: pos.accuracy);
 
 Future<String?> loadDashPhoto() async {
@@ -162,20 +163,56 @@ Future<void> _pollTelem(int epoch) async {
     if (epoch != _meterEpoch || text == null) return;
     final packet = parseDashTelem(text);
     if (packet == null) return;
-    final speed = vehicleKmh(packet.speedKmh);
-    final rpm = vehicleRpm(packet.rpm);
-    final front = tireBar(packet.frontBar);
-    final rear = tireBar(packet.rearBar);
-    if (speed == _speedKmh && rpm == _rpm && front == _frontBar && rear == _rearBar) return;
-    _speedKmh = speed;
-    _rpm = rpm;
-    _frontBar = front;
-    _rearBar = rear;
-    await _pushMeter();
+    await _applyTelem(packet);
   } catch (_) {
   } finally {
     _telemBusy = false;
   }
+}
+
+/// إطار Carbit: `NC_TELEM` / `NC_THEME_OK`، أو JSON `speed`/`rotarySpeed`/`tirePressure`، أو رد الإطار 132273.
+void ingestCarbitFrame(int cmd, List<int> body) {
+  final text = utf8.decode(body, allowMalformed: true);
+  final telem = parseDashTelem(text) ?? parseCarbitVehicleJson(text);
+  if (telem != null) unawaited(_applyTelem(telem));
+  if (cmd != 132273) return;
+  final tires = parseTireBars(body);
+  final front = tireBar(tires.front);
+  final rear = tireBar(tires.rear);
+  if (front == null && rear == null) return;
+  if (front == _frontBar && rear == _rearBar) return;
+  if (front != null) _frontBar = front;
+  if (rear != null) _rearBar = rear;
+  unawaited(_pushMeter());
+}
+
+Future<void> _applyTelem(DashTelem packet) async {
+  var changed = false;
+  if (packet.speedKmh != null) {
+    final speed = vehicleKmh(packet.speedKmh);
+    if (speed != _speedKmh) {
+      _speedKmh = speed;
+      changed = true;
+    }
+  }
+  if (packet.rpm != null) {
+    final rpm = vehicleRpm(packet.rpm);
+    if (rpm != _rpm) {
+      _rpm = rpm;
+      changed = true;
+    }
+  }
+  final front = tireBar(packet.frontBar);
+  final rear = tireBar(packet.rearBar);
+  if (packet.frontBar != null && front != _frontBar) {
+    _frontBar = front;
+    changed = true;
+  }
+  if (packet.rearBar != null && rear != _rearBar) {
+    _rearBar = rear;
+    changed = true;
+  }
+  if (changed) await _pushMeter();
 }
 
 Future<void> _watchSpeed(int epoch) async {

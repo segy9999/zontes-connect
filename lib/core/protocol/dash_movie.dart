@@ -25,7 +25,11 @@ int? nextDashByte({
   if (status == 416 || bodyLength <= 0) return null;
   if (status == 200 && requestOffset > 0) return null;
   final got = requestOffset + bodyLength;
-  if (total != null && got >= total) return null;
+  if (total != null && got >= total) {
+    // الكاميرا بتكتب طول النافذة 1 ميبي في Content-Range. ده مش آخر الفيلم.
+    if (bodyLength == dashWindowBytes && total <= dashWindowBytes) return got;
+    return null;
+  }
   if (status == 206) return got;
   if (status == 200 && requestOffset == 0 && bodyLength == dashWindowBytes && (total == null || total > bodyLength)) {
     return bodyLength;

@@ -7,6 +7,17 @@ const carbitHelloCmd = 1879048208;
 const carbitSnCmd = 66528;
 const carbitSnResultCmd = 131520;
 const carbitCarDataCmd = 131072;
+const carbitMapJsonCmd = 131104;
+const carbitMapAskCmd = 131536;
+const carbitTireAskCmd = 132272;
+const carbitTireReplyCmd = 132273;
+
+/// `C0429Go.m2031j`: JSON عرض الخريطة على CAR_DATA، ثم إطار 131536 فاضي.
+const carbitMapJson =
+    '{"mode":0,"displayRotation":0,"width":800,"height":480,"enableAccessibility":false,"enableAOAHid":false}';
+
+/// `C0429Go.m2032k`: طلب ضغط الإطارات لما `supportFunction` فيه البت 65536.
+const carbitTireAskJson = '{"state":1,"reason":0,"msg":""}';
 const carbitNetCmd = 67408;
 const carbitTimeCmd = 66640;
 

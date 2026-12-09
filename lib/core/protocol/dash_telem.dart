@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// رد الشاشة على UDP 7788 بعد ما الموبايل يبعت `TELEM` أو `PING`.
 /// الشكل من `CarbitService.m12162e`: `NC_TELEM|spd=|rpm=|fb=|rb=|` أو `NC_THEME_OK|...|tpms=أمام/خلف|`.
 class DashTelem {
@@ -55,7 +57,111 @@ DashTelem? parseDashTelem(String raw) {
   return DashTelem(speedKmh: whole('spd'), rpm: whole('rpm'), frontBar: front, rearBar: rear);
 }
 
-/// سرعة الشاشة. خارج 0–350 بتتساب 0 زي حد الـ ECU، ومفيش رقم من GPS.
+/// ضغط من رد `0x204b1` كما يفكه `AbstractC4552di1.m8157e` / `m8159g` ثم `C6274yW0.m12772b` (البايت / 10 = بار).
+class TireBars {
+  const TireBars({this.front, this.rear});
+
+  final double? front;
+  final double? rear;
+}
+
+TireBars parseTireBars(List<int> raw) {
+  final bytes = [for (final value in raw) value & 0xFF];
+  double? front;
+  double? rear;
+  void keep(int position, int pressureByte) {
+    if (position < 1 || position > 4) return;
+    final bar = (pressureByte == 255 ? 0 : pressureByte) / 10.0;
+    if (position <= 2) {
+      front ??= bar;
+    } else {
+      rear ??= bar;
+    }
+  }
+
+  if (bytes.length >= 5 && bytes.length <= 16) {
+    final count = bytes[0];
+    final flags = bytes[1];
+    final pressure = bytes[2];
+    final temp = bytes[3];
+    final battery = bytes[4];
+    final present = (flags & 4) != 0;
+    if (count >= 1 && count < 5 && (flags & 224) == 0 && (present || (pressure <= 80 && temp <= 150 && battery <= 100))) {
+      keep(count, pressure);
+      return TireBars(front: front, rear: rear);
+    }
+  }
+  if (bytes.length < 16 || bytes.length > 32) return const TireBars();
+  int word(int offset) {
+    var value = 0;
+    for (var i = 0; i < 8; i++) {
+      value |= bytes[offset + i] << (8 * i);
+    }
+    return value;
+  }
+
+  final first = word(0);
+  for (final slot in const [(1, 0), (3, 32)]) {
+    final head = (first >> slot.$2) & 0xFFFFFFFF;
+    final pressure = head & 1023;
+    if ((head & 2048) == 0 || pressure > 80) continue;
+    keep(slot.$1, pressure);
+  }
+  return TireBars(front: front, rear: rear);
+}
+
+/// `C3518zL`: JSON فيه `speed` و `rotarySpeed` و `tirePressure`. الضغط اسمه kPa في `C0022AL`.
+DashTelem? parseCarbitVehicleJson(String raw) {
+  final start = raw.indexOf('{');
+  final end = raw.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  Object? decoded;
+  try {
+    decoded = jsonDecode(raw.substring(start, end + 1));
+  } catch (_) {
+    return null;
+  }
+  if (decoded is! Map) return null;
+  final nested = decoded['data'];
+  final data = nested is Map ? nested : decoded;
+  if (!data.containsKey('speed') && !data.containsKey('rotarySpeed') && !data.containsKey('tirePressure')) {
+    return null;
+  }
+  int? whole(Object? value) {
+    if (value == null) return null;
+    final text = value.toString().trim();
+    if (text.isEmpty) return null;
+    final asInt = int.tryParse(text);
+    if (asInt != null) return asInt;
+    final asDouble = double.tryParse(text);
+    if (asDouble == null || !asDouble.isFinite) return null;
+    return asDouble.round();
+  }
+
+  double? pressure(Object? value) {
+    if (value == null) return null;
+    final parsed = double.tryParse(value.toString().trim());
+    if (parsed == null || !parsed.isFinite || parsed < 0) return null;
+    if (parsed >= 30 && parsed <= 800) return parsed / 100;
+    return parsed;
+  }
+
+  double? front;
+  double? rear;
+  final tires = data['tirePressure'];
+  if (tires is List) {
+    if (tires.isNotEmpty) front = pressure(tires[0]);
+    if (tires.length > 1) rear = pressure(tires[1]);
+  }
+  return DashTelem(
+    speedKmh: whole(data['speed']),
+    rpm: whole(data['rotarySpeed']),
+    frontBar: front,
+    rearBar: rear,
+  );
+}
+
+/// سرعة الشاشة. خارج 0–350 بتتساب 0. الرقم مش من GPS.
 int vehicleKmh(int? raw) {
   if (raw == null || raw < 0 || raw > 350) return 0;
   return raw;

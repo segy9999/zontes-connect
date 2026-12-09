@@ -66,7 +66,9 @@ void main() {
   test('a 1 MiB camera window asks for the next range', () {
     expect(nextDashByte(status: 200, requestOffset: 0, bodyLength: 1048576), 1048576);
     expect(nextDashByte(status: 206, requestOffset: 1048576, bodyLength: 1000, total: 3000000), 1049576);
-    expect(nextDashByte(status: 206, requestOffset: 0, bodyLength: 1048576, total: 1048576), isNull);
+    expect(nextDashByte(status: 206, requestOffset: 0, bodyLength: 1048576, total: 1048576), 1048576);
+    expect(nextDashByte(status: 206, requestOffset: 1048576, bodyLength: 1048576, total: 1048576), 2097152);
+    expect(nextDashByte(status: 206, requestOffset: 2097152, bodyLength: 400, total: 2097552), isNull);
     expect(nextDashByte(status: 200, requestOffset: 0, bodyLength: 500000, total: 500000), isNull);
     expect(nextDashByte(status: 200, requestOffset: 1048576, bodyLength: 1048576), isNull);
     expect(nextDashByte(status: 416, requestOffset: 1048576, bodyLength: 0), isNull);
@@ -159,25 +161,31 @@ void main() {
     expect(dashFaceFor('radar').accent, 0x39FF14);
   });
 
-  test('speed stays 0 until the phone is actually moving', () {
-    expect(kmhFromFix(speedMps: 3 / 3.6, accuracyMeters: 8), 0);
-    expect(kmhFromFix(speedMps: 4.4 / 3.6, accuracyMeters: 12), 0);
-    expect(kmhFromFix(speedMps: 18 / 3.6, accuracyMeters: 120), 0);
-    expect(kmhFromFix(speedMps: 18 / 3.6, accuracyMeters: 8), 18);
-    expect(kmhFromFix(speedMps: -1, accuracyMeters: 5), 0);
+  test('speed stays 0 until a scooter packet, GPS does not drive it', () {
+    expect(kmhFromFix(speedMps: 18 / 3.6, accuracyMeters: 8), 0);
     expect(kmhFromFix(speedMps: double.nan, accuracyMeters: 5), 0);
-    final noisy = Position(
+    expect(vehicleKmh(null), 0);
+    expect(vehicleKmh(27), 27);
+    final moving = Position(
       longitude: 31,
       latitude: 30,
       timestamp: DateTime.utc(2026),
-      accuracy: 10,
+      accuracy: 8,
       altitude: 0,
       altitudeAccuracy: 0,
       heading: 0,
       headingAccuracy: 0,
-      speed: 3 / 3.6,
+      speed: 18 / 3.6,
       speedAccuracy: 1,
     );
-    expect(kmhFromPosition(noisy), 0);
+    expect(kmhFromPosition(moving), 0);
+    final tires = parseTireBars([1, 0, 23, 30, 80]);
+    expect(tires.front, 2.3);
+    expect(tires.rear, isNull);
+    final json = parseCarbitVehicleJson('{"data":{"speed":"41","rotarySpeed":"3200","tirePressure":["230","251"]}}');
+    expect(json?.speedKmh, 41);
+    expect(json?.rpm, 3200);
+    expect(json?.frontBar, closeTo(2.3, 0.001));
+    expect(json?.rearBar, closeTo(2.51, 0.001));
   });
 }

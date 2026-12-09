@@ -305,6 +305,7 @@ enum DashRoute {
             return
           }
           pull(true)
+          queue.asyncAfter(deadline: .now() + 1.2) { finish(nil) }
         })
       case .failed:
         finish(nil)
@@ -313,7 +314,7 @@ enum DashRoute {
       }
     }
     connection.start(queue: queue)
-    queue.asyncAfter(deadline: .now() + 0.28) { finish(nil) }
+    queue.asyncAfter(deadline: .now() + 2.0) { finish(nil) }
   }
 
   /// الملف بيتجاب من واي فاي الشاشة حتى لو الـ 5G هو المسار الافتراضي.
@@ -503,7 +504,11 @@ enum DashRoute {
     if status == 416 || bodyLength <= 0 { return nil }
     if status == 200 && requestOffset > 0 { return nil }
     let got = requestOffset + bodyLength
-    if let total, got >= total { return nil }
+    if let total, got >= total {
+      // كاميرا الشاشة بتكتب طول النافذة 1 ميبي كأنه حجم الملف. الملف الأقصر من النافذة هو اللي خلّص.
+      if bodyLength == dashWindow && total <= dashWindow { return got }
+      return nil
+    }
     if status == 206 { return got }
     if status == 200 && requestOffset == 0 && bodyLength == dashWindow && (total ?? Int.max) > bodyLength {
       return bodyLength

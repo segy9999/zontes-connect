@@ -30,16 +30,8 @@ const dashFaces = <String, DashFace>{
 
 DashFace dashFaceFor(String? id) => dashFaces[id] ?? dashFaces['vice']!;
 
-/// تحت كده ضوضاء GPS والموبايل واقف. دقة أسوأ من كده قراءة بايظة.
-const dashSpeedMinKmh = 5;
-const dashSpeedMaxAccuracyM = 80.0;
-
-/// السرعة بالكيلومتر، أو 0. مفيش رقم متخترع.
+/// سرعة العداد من باكتة السكوتر فقط. قراءة GPS ما بتغيّرش الرقم حتى لو الموبايل بيتحرك.
 int kmhFromFix({required double speedMps, required double accuracyMeters}) {
-  if (!speedMps.isFinite || speedMps < 0) return 0;
-  if (!accuracyMeters.isFinite || accuracyMeters < 0 || accuracyMeters > dashSpeedMaxAccuracyM) return 0;
-  final kmh = (speedMps * 3.6).round();
-  if (kmh < dashSpeedMinKmh) return 0;
-  if (kmh > 220) return 220;
-  return kmh;
+  if (!speedMps.isFinite || !accuracyMeters.isFinite) return 0;
+  return 0;
 }
