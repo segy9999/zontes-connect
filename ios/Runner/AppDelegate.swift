@@ -383,7 +383,7 @@ enum DashRoute {
       params.prohibitExpensivePaths = false
       let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
       var buffer = Data()
-      var requestOffset = offset
+      let requestOffset = offset
       func take(_ parsed: HttpReply, closedEarly: Bool) {
         connection.cancel()
         if parsed.status == 416 {
@@ -505,7 +505,7 @@ enum DashRoute {
     let got = requestOffset + bodyLength
     if let total, got >= total { return nil }
     if status == 206 { return got }
-    if status == 200 && requestOffset == 0 && bodyLength == dashWindow && (total == nil || total > bodyLength) {
+    if status == 200 && requestOffset == 0 && bodyLength == dashWindow && (total ?? Int.max) > bodyLength {
       return bodyLength
     }
     if status == 200 { return nil }
