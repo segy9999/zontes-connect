@@ -18,7 +18,9 @@ const carbitMapJson =
 
 /// `C0429Go.m2032k`: طلب ضغط الإطارات لما `supportFunction` فيه البت 65536.
 const carbitTireAskJson = '{"state":1,"reason":0,"msg":""}';
+/// IPA 0.15: log `0x10750` — handshake يتوقع `{"status":0}`.
 const carbitNetCmd = 67408;
+/// IPA 0.15: log `0x10450` / مسار الساعة مع `0x10630`–`0x10631`.
 const carbitTimeCmd = 66640;
 
 /// الاسم المثبّت داخل `C0051Ao`، وليس اسم تطبيقنا.
