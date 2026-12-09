@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zontes_connect/core/protocol/dash_movie.dart';
 import 'package:zontes_connect/core/protocol/nconnect_constants.dart';
 
 const _dashHostKey = 'zc_dash_gateway';
@@ -113,11 +114,22 @@ Future<String?> dashDvrPost(String host, String body) async {
 }
 
 class DashFetch {
-  const DashFetch.ok() : ok = true, error = null;
-  const DashFetch.fail(this.error) : ok = false;
+  const DashFetch.ok([this.path]) : ok = true, error = null, offline = false;
+  const DashFetch.fail(this.error, {this.offline = true}) : ok = false, path = null;
 
   final bool ok;
   final String? error;
+  final String? path;
+  final bool offline;
+}
+
+Future<String?> pollDashTelem(String host) async {
+  if (!Platform.isIOS || !isDashPrefix(host)) return null;
+  try {
+    return await _channel.invokeMethod<String>('telem', {'host': host});
+  } catch (_) {
+    return null;
+  }
 }
 
 /// GET للفيديو أو الصورة. على iOS من واجهة الواي فاي، من غير بيانات الموبايل.
@@ -130,14 +142,14 @@ Future<DashFetch> fetchDashFile(String url, String dest) async {
         final error = raw['error'] as String?;
         if (path != null && path.isNotEmpty) {
           final file = File(path);
-          if (await file.exists() && await file.length() > 32) return const DashFetch.ok();
-          return DashFetch.fail(error ?? 'empty file');
+          if (await file.exists() && await file.length() > 32) return _settleMovie(path);
+          return DashFetch.fail(error ?? 'empty file', offline: error == null);
         }
         return DashFetch.fail(error ?? 'no file');
       }
       if (raw is String && raw.isNotEmpty) {
         final file = File(raw);
-        if (await file.exists() && await file.length() > 32) return const DashFetch.ok();
+        if (await file.exists() && await file.length() > 32) return _settleMovie(raw);
         return const DashFetch.fail('empty file');
       }
       return const DashFetch.fail('no reply');
@@ -156,12 +168,43 @@ Future<DashFetch> fetchDashFile(String url, String dest) async {
     await response.pipe(sink);
     await sink.close();
     if (!await file.exists() || await file.length() < 32) return const DashFetch.fail('empty file');
-    return const DashFetch.ok();
+    return _settleMovie(file.path);
   } catch (error) {
     return DashFetch.fail('$error');
   } finally {
     client.close(force: true);
   }
+}
+
+/// ملف HTML أو JSON مش فيديو. MPEG-TS بيتحول لـ MP4. MP4 من غير moov ملف مقطوع.
+Future<DashFetch> _settleMovie(String path) async {
+  final file = File(path);
+  final length = await file.length();
+  final headEnd = length < 4096 ? length : 4096;
+  final head = await file.openRead(0, headEnd).fold<BytesBuilder>(BytesBuilder(), (builder, chunk) {
+    builder.add(chunk);
+    return builder;
+  });
+  final sniff = sniffDashMedia(head.toBytes());
+  if (sniff.kind == DashContainer.text) {
+    return DashFetch.fail(sniff.detail ?? 'not a video ($length bytes)', offline: false);
+  }
+  if (sniff.kind == DashContainer.transport) {
+    final outPath = '$path.play.mp4';
+    final ok = await remuxTransportFile(file, File(outPath));
+    if (!ok) return DashFetch.fail('MPEG-TS $length bytes', offline: false);
+    try {
+      await file.delete();
+      await File(outPath).rename(path);
+      return DashFetch.ok(path);
+    } catch (_) {
+      return DashFetch.ok(outPath);
+    }
+  }
+  if (sniff.kind == DashContainer.mp4 && !await fileContainsAscii(file, 'moov')) {
+    return DashFetch.fail('truncated $length bytes, no moov', offline: false);
+  }
+  return DashFetch.ok(path);
 }
 
 Future<bool> downloadDashFile(String url, String dest) async {

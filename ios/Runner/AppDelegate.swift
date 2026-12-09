@@ -40,6 +40,12 @@ import UIKit
           return
         }
         DashRoute.dvrDownload(urlString: url, dest: path, result: result)
+      case "telem":
+        guard let host = (call.arguments as? [String: Any])?["host"] as? String else {
+          result(nil)
+          return
+        }
+        DashRoute.telem(host: host, result: result)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -73,25 +79,42 @@ import UIKit
       case "meter":
         let args = call.arguments as? [String: Any]
         let speed = (args?["speedKmh"] as? NSNumber)?.intValue ?? 0
+        let rpm = (args?["rpm"] as? NSNumber)?.intValue ?? 0
+        let front = args?["frontBar"] as? NSNumber
+        let rear = args?["rearBar"] as? NSNumber
         let path = args?["backgroundPath"] as? String
         let latitude = args?["latitude"] as? NSNumber
         let longitude = args?["longitude"] as? NSNumber
-        let mapOnly = (args?["layout"] as? String) == "map"
+        let destLat = args?["destinationLat"] as? NSNumber
+        let destLng = args?["destinationLng"] as? NSNumber
+        let layout = args?["layout"] as? String ?? "split"
         let theme = args?["theme"] as? String ?? "vice"
         let accent = (args?["accent"] as? NSNumber)?.intValue ?? 0xFF4FA3
         let fill = (args?["fill"] as? NSNumber)?.intValue ?? 0x1A0A14
         CarbitH264Capture.shared.setMeter(
           speedKmh: speed,
+          rpm: rpm,
+          frontBar: front?.doubleValue,
+          rearBar: rear?.doubleValue,
           backgroundPath: path,
           latitude: latitude?.doubleValue ?? 0,
           longitude: longitude?.doubleValue ?? 0,
           hasCoord: latitude != nil && longitude != nil,
-          mapOnly: mapOnly,
+          destinationLat: destLat?.doubleValue ?? 0,
+          destinationLng: destLng?.doubleValue ?? 0,
+          hasDestination: destLat != nil && destLng != nil,
+          destinationName: args?["destinationName"] as? String,
+          layout: layout,
           theme: theme,
           accent: accent,
           fill: fill
         )
         result(nil)
+      case "searchPlaces":
+        let query = (call.arguments as? [String: Any])?["query"] as? String ?? ""
+        CarbitH264Capture.shared.searchPlaces(query) { places in
+          result(places)
+        }
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -232,7 +255,69 @@ enum DashRoute {
     }.resume()
   }
 
+  /// `TELEM` على UDP 7788 من واي فاي الشاشة. الرد `NC_TELEM|` أو `NC_THEME_OK|`.
+  static func telem(host: String, result: @escaping FlutterResult) {
+    guard prefixes.contains(where: { host.hasPrefix($0) }),
+          let port = NWEndpoint.Port(rawValue: 7788) else {
+      result(nil)
+      return
+    }
+    let params = NWParameters.udp
+    params.requiredInterfaceType = .wifi
+    params.prohibitExpensivePaths = false
+    let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: params)
+    let queue = DispatchQueue(label: "zontes.telem")
+    let once = NSLock()
+    var didFinish = false
+    func finish(_ text: String?) {
+      once.lock()
+      if didFinish {
+        once.unlock()
+        return
+      }
+      didFinish = true
+      once.unlock()
+      connection.cancel()
+      DispatchQueue.main.async { result(text) }
+    }
+    func pull(_ attemptPing: Bool) {
+      connection.receiveMessage { data, _, _, _ in
+        if let data, let text = String(data: data, encoding: .utf8),
+           text.contains("NC_TELEM|") || text.contains("NC_THEME_OK|") {
+          finish(text)
+          return
+        }
+        if attemptPing {
+          connection.send(content: Data("PING".utf8), completion: .contentProcessed { _ in
+            pull(false)
+          })
+          return
+        }
+        finish(nil)
+      }
+    }
+    connection.stateUpdateHandler = { state in
+      switch state {
+      case .ready:
+        connection.send(content: Data("TELEM".utf8), completion: .contentProcessed { error in
+          if error != nil {
+            finish(nil)
+            return
+          }
+          pull(true)
+        })
+      case .failed:
+        finish(nil)
+      default:
+        break
+      }
+    }
+    connection.start(queue: queue)
+    queue.asyncAfter(deadline: .now() + 0.28) { finish(nil) }
+  }
+
   /// الملف بيتجاب من واي فاي الشاشة حتى لو الـ 5G هو المسار الافتراضي.
+  /// الكاميرا أحيانًا تقفل بعد 1 ميبي من غير Range، فبنكمل `bytes=` لحد آخر الملف.
   static func dvrDownload(urlString: String, dest: String, result: @escaping FlutterResult) {
     let cleaned = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let url = URL(string: cleaned),
@@ -251,16 +336,13 @@ enum DashRoute {
     if let query = url.query, !query.isEmpty {
       path += "?\(query)"
     }
-    let header = "GET \(path) HTTP/1.1\r\nHost: \(host):\(port)\r\nConnection: close\r\nAccept: */*\r\n\r\n"
-    let params = NWParameters.tcp
-    params.requiredInterfaceType = .wifi
-    params.prohibitExpensivePaths = false
-    let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
     let queue = DispatchQueue(label: "zontes.dvr.download")
     let once = NSLock()
     var didFinish = false
     var waiting = ""
-    var buffer = Data()
+    var movie = Data()
+    var offset = 0
+    var pulls = 0
     func finish(_ payload: [String: String]) {
       once.lock()
       if didFinish {
@@ -269,49 +351,197 @@ enum DashRoute {
       }
       didFinish = true
       once.unlock()
-      connection.cancel()
       DispatchQueue.main.async { result(payload) }
     }
-    connection.stateUpdateHandler = { state in
-      switch state {
-      case .ready:
-        connection.send(content: Data(header.utf8), completion: .contentProcessed { error in
-          if let error {
-            finish(["error": error.localizedDescription])
-            return
-          }
-          func readMore() {
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { data, _, isComplete, error in
-              if let data, !data.isEmpty { buffer.append(data) }
-              if buffer.count > 80 * 1024 * 1024 {
-                finish(["error": "file too large"])
-                return
-              }
-              if let error {
-                finish(["error": error.localizedDescription])
-                return
-              }
-              if isComplete || httpBodyReady(buffer) {
-                writeHttpBody(buffer, dest: dest, finish: finish)
-                return
-              }
-              readMore()
-            }
-          }
-          readMore()
-        })
-      case .waiting(let error):
-        waiting = error.localizedDescription
-      case .failed(let error):
+    func store() {
+      if movie.count < 32 {
+        finish(["error": "empty file \(movie.count)"])
+        return
+      }
+      if let text = textPreview(movie) {
+        finish(["error": text])
+        return
+      }
+      let destURL = URL(fileURLWithPath: dest)
+      do {
+        try FileManager.default.createDirectory(at: destURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try movie.write(to: destURL, options: .atomic)
+        finish(["path": dest])
+      } catch {
         finish(["error": error.localizedDescription])
-      default:
-        break
       }
     }
-    connection.start(queue: queue)
-    queue.asyncAfter(deadline: .now() + 180) {
-      finish(["error": waiting.isEmpty ? "timeout" : waiting])
+    func pull() {
+      if pulls >= 80 || movie.count > 80 * 1024 * 1024 {
+        store()
+        return
+      }
+      pulls += 1
+      let header = "GET \(path) HTTP/1.1\r\nHost: \(host):\(port)\r\nConnection: close\r\nAccept: */*\r\nRange: bytes=\(offset)-\r\n\r\n"
+      let params = NWParameters.tcp
+      params.requiredInterfaceType = .wifi
+      params.prohibitExpensivePaths = false
+      let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
+      var buffer = Data()
+      var requestOffset = offset
+      func take(_ parsed: HttpReply, closedEarly: Bool) {
+        connection.cancel()
+        if parsed.status == 416 {
+          store()
+          return
+        }
+        if !(200...299).contains(parsed.status) {
+          if movie.isEmpty {
+            finish(["error": textPreview(parsed.body) ?? "http \(parsed.status)"])
+          } else {
+            store()
+          }
+          return
+        }
+        if requestOffset == 0, let text = textPreview(parsed.body) {
+          finish(["error": text])
+          return
+        }
+        if parsed.status == 200 && requestOffset > 0 {
+          let repeated = movie.count >= 16 && parsed.body.count >= 16 && movie.prefix(16).elementsEqual(parsed.body.prefix(16))
+          if repeated || parsed.body.count < dashWindow {
+            store()
+            return
+          }
+          movie.append(parsed.body)
+          offset = movie.count
+          pull()
+          return
+        }
+        movie.append(parsed.body)
+        let claimed = closedEarly ? nil : parsed.total
+        if let next = nextDashByte(status: parsed.status, requestOffset: requestOffset, bodyLength: parsed.body.count, total: claimed) {
+          offset = next
+          pull()
+          return
+        }
+        if closedEarly && parsed.body.count >= dashWindow {
+          offset = movie.count
+          pull()
+          return
+        }
+        store()
+      }
+      connection.stateUpdateHandler = { state in
+        switch state {
+        case .ready:
+          connection.send(content: Data(header.utf8), completion: .contentProcessed { error in
+            if let error {
+              connection.cancel()
+              if movie.isEmpty { finish(["error": error.localizedDescription]) } else { store() }
+              return
+            }
+            func readMore() {
+              connection.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { data, _, isComplete, error in
+                if let data, !data.isEmpty { buffer.append(data) }
+                if buffer.count > 80 * 1024 * 1024 {
+                  connection.cancel()
+                  finish(["error": "file too large"])
+                  return
+                }
+                if let error {
+                  connection.cancel()
+                  if movie.isEmpty { finish(["error": error.localizedDescription]) } else { store() }
+                  return
+                }
+                let ready = httpBodyReady(buffer)
+                let early = isComplete && !ready
+                if ready || early {
+                  guard let parsed = parseResponse(buffer) else {
+                    connection.cancel()
+                    if movie.isEmpty { finish(["error": "no http header"]) } else { store() }
+                    return
+                  }
+                  take(parsed, closedEarly: early)
+                  return
+                }
+                if isComplete {
+                  connection.cancel()
+                  if movie.isEmpty { finish(["error": waiting.isEmpty ? "closed" : waiting]) } else { store() }
+                  return
+                }
+                readMore()
+              }
+            }
+            readMore()
+          })
+        case .waiting(let error):
+          waiting = error.localizedDescription
+        case .failed(let error):
+          connection.cancel()
+          if movie.isEmpty { finish(["error": error.localizedDescription]) } else { store() }
+        default:
+          break
+        }
+      }
+      connection.start(queue: queue)
     }
+    pull()
+    queue.asyncAfter(deadline: .now() + 180) {
+      if movie.count > 32 {
+        store()
+      } else {
+        finish(["error": waiting.isEmpty ? "timeout" : waiting])
+      }
+    }
+  }
+
+  private static let dashWindow = 1_048_576
+
+  private struct HttpReply {
+    let status: Int
+    let body: Data
+    let total: Int?
+  }
+
+  private static func nextDashByte(status: Int, requestOffset: Int, bodyLength: Int, total: Int?) -> Int? {
+    if status == 416 || bodyLength <= 0 { return nil }
+    if status == 200 && requestOffset > 0 { return nil }
+    let got = requestOffset + bodyLength
+    if let total, got >= total { return nil }
+    if status == 206 { return got }
+    if status == 200 && requestOffset == 0 && bodyLength == dashWindow && (total == nil || total > bodyLength) {
+      return bodyLength
+    }
+    if status == 200 { return nil }
+    return nil
+  }
+
+  private static func textPreview(_ data: Data) -> String? {
+    guard let text = String(data: data.prefix(180), encoding: .utf8)?
+      .trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+    if text.hasPrefix("{") || text.hasPrefix("<") || text.hasPrefix("HTTP") || text.hasPrefix("<!") {
+      return String(text.prefix(180))
+    }
+    return nil
+  }
+
+  private static func parseResponse(_ raw: Data) -> HttpReply? {
+    guard let separator = findBytes(raw, Data([13, 10, 13, 10])),
+          let header = String(data: raw.subdata(in: 0..<separator.lowerBound), encoding: .utf8) else { return nil }
+    let statusLine = header.split(separator: "\r\n", maxSplits: 1).first ?? ""
+    let fields = statusLine.split(separator: " ")
+    let code = fields.count > 1 ? Int(fields[1]) ?? 0 : 0
+    var body = raw.subdata(in: separator.upperBound..<raw.count)
+    if header.lowercased().contains("transfer-encoding: chunked") {
+      guard let decoded = decodeChunks(body) else { return nil }
+      body = decoded
+    }
+    var total: Int?
+    for line in header.split(separator: "\n") {
+      let text = line.trimmingCharacters(in: .whitespaces).lowercased()
+      guard text.hasPrefix("content-range:") else { continue }
+      if let slash = text.split(separator: "/").last,
+         let value = Int(slash.trimmingCharacters(in: .whitespaces)), value > 0 {
+        total = value
+      }
+    }
+    return HttpReply(status: code, body: body, total: total)
   }
 
   private static func findBytes(_ haystack: Data, _ needle: Data, from start: Int = 0) -> Range<Int>? {

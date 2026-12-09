@@ -43,22 +43,25 @@ class _DvrPlayerPageState extends State<DvrPlayerPage> {
       final name = dvrLocalName(widget.clip.name, widget.clip.playUrl, image: image);
       final dest = File('${dir.path}/$name');
       final fetched = await fetchDashFile(widget.clip.playUrl, dest.path);
-      if (!fetched.ok) throw DashDvrException('dvrOffline', detail: fetched.error);
-      final length = await dest.length();
+      if (!fetched.ok) {
+        throw DashDvrException(fetched.offline ? 'dvrOffline' : 'dvrBadFile', detail: fetched.error);
+      }
+      final movie = File(fetched.path ?? dest.path);
+      final length = await movie.length();
       if (!mounted) return;
       if (image) {
         setState(() {
-          _image = dest;
+          _image = movie;
           _busy = false;
         });
         return;
       }
-      final controller = VideoPlayerController.file(dest);
+      final controller = VideoPlayerController.file(movie);
       try {
         await controller.initialize();
       } catch (error) {
         await controller.dispose();
-        throw DashDvrException('dvrOffline', detail: '$error ($length bytes)');
+        throw DashDvrException('dvrBadFile', detail: '$error ($length bytes)');
       }
       await controller.setLooping(true);
       await controller.play();

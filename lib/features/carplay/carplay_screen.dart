@@ -58,6 +58,8 @@ class _CarPlayScreenState extends State<CarPlayScreen> {
                 Text(lang.t('carplay'), style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 8),
                 Text(lang.t('carplayBody'), style: const TextStyle(color: ZcColors.sub, height: 1.45)),
+                const SizedBox(height: 8),
+                Text(lang.t('carplayLimit'), style: const TextStyle(color: ZcColors.gold, height: 1.4)),
                 const SizedBox(height: 10),
                 Text(lang.t('dashWait'), style: const TextStyle(color: ZcColors.gold, height: 1.4)),
                 const SizedBox(height: 6),

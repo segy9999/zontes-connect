@@ -1,9 +1,14 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:zontes_connect/core/platform/dash_face.dart';
 import 'package:zontes_connect/core/platform/dash_meter.dart';
 import 'package:zontes_connect/core/protocol/ble_bike_client.dart';
 import 'package:zontes_connect/core/protocol/dash_dvr.dart';
+import 'package:zontes_connect/core/protocol/dash_movie.dart';
+import 'package:zontes_connect/core/protocol/dash_telem.dart';
 import 'package:zontes_connect/services/scooter_remote.dart';
 
 void main() {
@@ -36,11 +41,103 @@ void main() {
     expect(clips.single.playUrl.split('192.168.3.1:7686').length, 2);
   });
 
-  test('dash layout is split unless the rider picks map only', () {
+  test('dash layout keeps map, gauge, and both', () {
     expect(dashLayoutName('map'), 'map');
+    expect(dashLayoutName('gauge'), 'gauge');
     expect(dashLayoutName('split'), 'split');
     expect(dashLayoutName(null), 'split');
-    expect(dashLayoutName('gauge'), 'split');
+  });
+
+  test('scooter telemetry is the UDP reply, not a made-up speed', () {
+    final packet = parseDashTelem('NC_TELEM|spd=27|rpm=4100|fb=2.30|rb=2.51|bat=12.6|');
+    expect(packet?.speedKmh, 27);
+    expect(vehicleKmh(packet?.speedKmh), 27);
+    expect(vehicleRpm(packet?.rpm), 4100);
+    expect(tireBar(packet?.frontBar), 2.30);
+    expect(tireBar(packet?.rearBar), 2.51);
+    expect(parseDashTelem('NC_THEME_OK|spd=4|rpm=900|tpms=2.1/2.4|')?.speedKmh, 4);
+    expect(vehicleKmh(4), 4);
+    expect(parseDashTelem('PING'), isNull);
+    expect(vehicleKmh(null), 0);
+    expect(vehicleRpm(null), 0);
+    expect(tireBar(null), isNull);
+  });
+
+  test('a 1 MiB camera window asks for the next range', () {
+    expect(nextDashByte(status: 200, requestOffset: 0, bodyLength: 1048576), 1048576);
+    expect(nextDashByte(status: 206, requestOffset: 1048576, bodyLength: 1000, total: 3000000), 1049576);
+    expect(nextDashByte(status: 206, requestOffset: 0, bodyLength: 1048576, total: 1048576), isNull);
+    expect(nextDashByte(status: 200, requestOffset: 0, bodyLength: 500000, total: 500000), isNull);
+    expect(nextDashByte(status: 200, requestOffset: 1048576, bodyLength: 1048576), isNull);
+    expect(nextDashByte(status: 416, requestOffset: 1048576, bodyLength: 0), isNull);
+    expect(sniffDashMedia('<html>missing'.codeUnits).kind, DashContainer.text);
+    expect(sniffDashMedia([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70]).kind, DashContainer.mp4);
+  });
+
+  test('mpeg-ts from the camera becomes an mp4 container', () async {
+    final ts = BytesBuilder();
+    ts.add(tsPacket(pid: 0, start: true, counter: 0, payload: [0, 0x00, 0xB0, 0x0D, 0x00, 0x01, 0xC1, 0x00, 0x00, 0x00, 0x01, 0xE1, 0x00, 0, 0, 0, 0]));
+    ts.add(tsPacket(pid: 0x100, start: true, counter: 0, payload: [0, 0x02, 0xB0, 0x12, 0x00, 0x01, 0xC1, 0x00, 0x00, 0xE1, 0x00, 0xF0, 0x00, 0x1B, 0xE1, 0x01, 0xF0, 0x00, 0, 0, 0, 0]));
+    final es = <int>[
+      0,
+      0,
+      0,
+      1,
+      0x09,
+      0xF0,
+      0,
+      0,
+      0,
+      1,
+      0x67,
+      0x42,
+      0x00,
+      0x1E,
+      0,
+      0,
+      0,
+      1,
+      0x68,
+      0xCE,
+      0x06,
+      0xE2,
+      0,
+      0,
+      0,
+      1,
+      0x65,
+      0x88,
+      0x84,
+      0x00,
+    ];
+    final pes = <int>[
+      0x00,
+      0x00,
+      0x01,
+      0xE0,
+      0x00,
+      0x00,
+      0x80,
+      0x80,
+      0x05,
+      0x21,
+      0x00,
+      0x01,
+      0x00,
+      0x01,
+      ...es,
+    ];
+    ts.add(tsPacket(pid: 0x101, start: true, counter: 0, payload: pes));
+    final src = File('${Directory.systemTemp.path}/zc_test.ts');
+    final dest = File('${Directory.systemTemp.path}/zc_test.mp4');
+    await src.writeAsBytes(ts.toBytes());
+    expect(await remuxTransportFile(src, dest), isTrue);
+    final movie = await dest.readAsBytes();
+    expect(String.fromCharCodes(movie.sublist(4, 8)), 'ftyp');
+    expect(String.fromCharCodes(movie).contains('avcC'), isTrue);
+    expect(String.fromCharCodes(movie).contains('mdat'), isTrue);
+    await src.delete();
+    await dest.delete();
   });
 
   test('a different camera port is rewritten onto the gateway that answered', () {

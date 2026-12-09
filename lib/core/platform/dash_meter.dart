@@ -8,13 +8,21 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zontes_connect/core/platform/carbit_capture.dart';
 import 'package:zontes_connect/core/platform/dash_face.dart';
+import 'package:zontes_connect/core/platform/dash_lan.dart';
+import 'package:zontes_connect/core/protocol/dash_telem.dart';
 
 /// نفس مفتاح صورة العداد في ScooterRemote.
 const dashPhotoKey = 'zc_remote_photo';
 const dashLayoutKey = 'zc_dash_layout';
 const dashStyleKey = 'zc_remote_dash';
+const dashDestLatKey = 'zc_dest_lat';
+const dashDestLngKey = 'zc_dest_lng';
+const dashDestNameKey = 'zc_dest_name';
 
 int _speedKmh = 0;
+int _rpm = 0;
+double? _frontBar;
+double? _rearBar;
 String? _userPhoto;
 String? _encoderImage;
 String _style = 'vice';
@@ -22,12 +30,20 @@ double? _lat;
 double? _lng;
 double? _sentLat;
 double? _sentLng;
+double? _destLat;
+double? _destLng;
+String? _destName;
 String _layout = 'split';
 StreamSubscription<Position>? _speedSub;
+Timer? _telemTimer;
+var _telemBusy = false;
 var _meterEpoch = 0;
 
-/// `map` للخريطة لوحدها، وغير كده العداد والخريطة جنب بعض.
-String dashLayoutName(String? raw) => raw == 'map' ? 'map' : 'split';
+/// `map` خريطة لوحدها، `gauge` عداد لوحده، وغير كده الاتنين في إطار الشاشة.
+String dashLayoutName(String? raw) {
+  if (raw == 'map' || raw == 'gauge') return raw!;
+  return 'split';
+}
 
 /// سرعة GPS بالكيلومتر، أو 0 لو الموبايل واقف أو الدقة بايظة. مفيش رقم متتحرك وهمي.
 int kmhFromPosition(Position pos) => kmhFromFix(speedMps: pos.speed, accuracyMeters: pos.accuracy);
@@ -74,6 +90,43 @@ Future<void> setDashLayout(String layout) async {
   await _pushMeter();
 }
 
+class DashDestination {
+  const DashDestination(this.name, this.latitude, this.longitude);
+
+  final String name;
+  final double latitude;
+  final double longitude;
+}
+
+Future<DashDestination?> loadDashDestination() async {
+  final prefs = await SharedPreferences.getInstance();
+  final lat = prefs.getDouble(dashDestLatKey);
+  final lng = prefs.getDouble(dashDestLngKey);
+  final name = prefs.getString(dashDestNameKey);
+  if (lat == null || lng == null || name == null || name.isEmpty) return null;
+  return DashDestination(name, lat, lng);
+}
+
+Future<void> setDashDestination(DashDestination? destination) async {
+  final prefs = await SharedPreferences.getInstance();
+  if (destination == null) {
+    _destLat = null;
+    _destLng = null;
+    _destName = null;
+    await prefs.remove(dashDestLatKey);
+    await prefs.remove(dashDestLngKey);
+    await prefs.remove(dashDestNameKey);
+  } else {
+    _destLat = destination.latitude;
+    _destLng = destination.longitude;
+    _destName = destination.name;
+    await prefs.setDouble(dashDestLatKey, destination.latitude);
+    await prefs.setDouble(dashDestLngKey, destination.longitude);
+    await prefs.setString(dashDestNameKey, destination.name);
+  }
+  await _pushMeter();
+}
+
 /// يبعت الصورة المحفوظة فورًا، ثم يتابع GPS من غير ما يتعطّل رد الفيديو.
 Future<void> startDashMeter() async {
   final epoch = _meterEpoch;
@@ -82,10 +135,47 @@ Future<void> startDashMeter() async {
   try {
     _style = dashFaceFor((await SharedPreferences.getInstance()).getString(dashStyleKey)).id;
   } catch (_) {}
+  final savedDest = await loadDashDestination();
+  if (savedDest != null) {
+    _destLat = savedDest.latitude;
+    _destLng = savedDest.longitude;
+    _destName = savedDest.name;
+  }
   if (epoch != _meterEpoch) return;
   await _pushMeter(reloadImage: true);
+  if (epoch != _meterEpoch) return;
+  _telemTimer ??= Timer.periodic(const Duration(milliseconds: 350), (_) {
+    if (epoch != _meterEpoch) return;
+    unawaited(_pollTelem(epoch));
+  });
   if (_speedSub != null || epoch != _meterEpoch) return;
   unawaited(_watchSpeed(epoch));
+}
+
+Future<void> _pollTelem(int epoch) async {
+  if (_telemBusy || epoch != _meterEpoch) return;
+  _telemBusy = true;
+  try {
+    final lan = await readDashLan();
+    if (epoch != _meterEpoch) return;
+    final text = await pollDashTelem(lan.host);
+    if (epoch != _meterEpoch || text == null) return;
+    final packet = parseDashTelem(text);
+    if (packet == null) return;
+    final speed = vehicleKmh(packet.speedKmh);
+    final rpm = vehicleRpm(packet.rpm);
+    final front = tireBar(packet.frontBar);
+    final rear = tireBar(packet.rearBar);
+    if (speed == _speedKmh && rpm == _rpm && front == _frontBar && rear == _rearBar) return;
+    _speedKmh = speed;
+    _rpm = rpm;
+    _frontBar = front;
+    _rearBar = rear;
+    await _pushMeter();
+  } catch (_) {
+  } finally {
+    _telemBusy = false;
+  }
 }
 
 Future<void> _watchSpeed(int epoch) async {
@@ -110,11 +200,9 @@ Future<void> _watchSpeed(int epoch) async {
       ),
     ).listen((pos) {
       if (epoch != _meterEpoch) return;
-      final next = kmhFromPosition(pos);
       final moved = _shifted(pos);
-      if (next == _speedKmh && !moved) return;
+      if (!moved && _lat != null) return;
       _remember(pos, force: moved);
-      _speedKmh = next;
       unawaited(_pushMeter());
     }, onError: (Object _) {});
     if (epoch != _meterEpoch) {
@@ -126,6 +214,9 @@ Future<void> _watchSpeed(int epoch) async {
 
 Future<void> stopDashMeter() async {
   _meterEpoch++;
+  _telemTimer?.cancel();
+  _telemTimer = null;
+  _telemBusy = false;
   await _speedSub?.cancel();
   _speedSub = null;
 }
@@ -133,7 +224,6 @@ Future<void> stopDashMeter() async {
 void _remember(Position pos, {required bool force}) {
   _lat = pos.latitude;
   _lng = pos.longitude;
-  _speedKmh = kmhFromPosition(pos);
   if (force) {
     _sentLat = pos.latitude;
     _sentLng = pos.longitude;
@@ -179,9 +269,15 @@ Future<void> _pushMeter({bool reloadImage = false}) async {
   final face = dashFaceFor(_style);
   await setCarbitMeter(
     speedKmh: _speedKmh,
+    rpm: _rpm,
+    frontBar: _frontBar,
+    rearBar: _rearBar,
     backgroundPath: _encoderImage,
     latitude: _lat,
     longitude: _lng,
+    destinationLat: _destLat,
+    destinationLng: _destLng,
+    destinationName: _destName,
     layout: _layout,
     theme: face.id,
     accent: face.accent,

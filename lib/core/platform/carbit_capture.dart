@@ -46,28 +46,69 @@ Future<void> stopCarbitCapture() async {
   } catch (_) {}
 }
 
-/// السرعة بالكيلومتر، صورة خلف العداد، ومكان الخريطة. السرعة 0 من غير إشارة GPS.
+/// سرعة ولفات وضغط كاوتش من باكتة السكوتر، وصورة العداد، ووجهة خرائط أبل.
 Future<void> setCarbitMeter({
   required int speedKmh,
+  int rpm = 0,
+  double? frontBar,
+  double? rearBar,
   String? backgroundPath,
   double? latitude,
   double? longitude,
+  double? destinationLat,
+  double? destinationLng,
+  String? destinationName,
   String layout = 'split',
   String theme = 'vice',
   int accent = 0xFF4FA3,
   int fill = 0x1A0A14,
 }) async {
   if (!Platform.isIOS) return;
+  final mode = layout == 'map' || layout == 'gauge' ? layout : 'split';
   try {
     await _channel.invokeMethod<void>('meter', {
       'speedKmh': speedKmh,
+      'rpm': rpm,
+      'frontBar': frontBar,
+      'rearBar': rearBar,
       'backgroundPath': backgroundPath,
       'latitude': latitude,
       'longitude': longitude,
-      'layout': layout == 'map' ? 'map' : 'split',
+      'destinationLat': destinationLat,
+      'destinationLng': destinationLng,
+      'destinationName': destinationName,
+      'layout': mode,
       'theme': theme,
       'accent': accent,
       'fill': fill,
     });
   } catch (_) {}
+}
+
+class DashPlace {
+  const DashPlace(this.name, this.latitude, this.longitude);
+
+  final String name;
+  final double latitude;
+  final double longitude;
+}
+
+Future<List<DashPlace>> searchDashPlaces(String query) async {
+  if (!Platform.isIOS) return const [];
+  try {
+    final raw = await _channel.invokeMethod<List<Object?>>('searchPlaces', {'query': query});
+    if (raw == null) return const [];
+    final places = <DashPlace>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final name = item['name'] as String?;
+      final lat = item['lat'];
+      final lng = item['lng'];
+      if (name == null || name.isEmpty || lat is! num || lng is! num) continue;
+      places.add(DashPlace(name, lat.toDouble(), lng.toDouble()));
+    }
+    return places;
+  } catch (_) {
+    return const [];
+  }
 }

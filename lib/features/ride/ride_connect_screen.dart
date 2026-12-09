@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:zontes_connect/core/platform/carbit_capture.dart';
 import 'package:zontes_connect/core/platform/dash_meter.dart';
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
 import 'package:zontes_connect/core/protocol/zontes_identity.dart';
@@ -39,6 +40,7 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
   LinkStep? _step;
   var _layout = 'split';
   String? _ssid;
+  String? _destination;
 
   @override
   void initState() {
@@ -51,6 +53,12 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
     if (!zontesLink.linked) unawaited(startSavedDashLink());
     unawaited(_loadSaved());
     unawaited(_loadLayout());
+    unawaited(_loadDestination());
+  }
+
+  Future<void> _loadDestination() async {
+    final saved = await loadDashDestination();
+    if (mounted) setState(() => _destination = saved?.name);
   }
 
   Future<void> _loadLayout() async {
@@ -61,6 +69,62 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
   Future<void> _setLayout(String layout) async {
     setState(() => _layout = layout);
     await setDashLayout(layout);
+  }
+
+  Future<void> _clearDestination() async {
+    await setDashDestination(null);
+    if (mounted) setState(() => _destination = null);
+  }
+
+  Future<void> _pickDestination() async {
+    final lang = ZcLang.of(context);
+    final query = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(lang.t('destPick')),
+        content: TextField(
+          controller: query,
+          autofocus: true,
+          decoration: InputDecoration(hintText: lang.t('destSearch')),
+          onSubmitted: (value) => Navigator.pop(context, value),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(lang.t('destClear'))),
+          FilledButton(onPressed: () => Navigator.pop(context, query.text), child: Text(lang.t('destGo'))),
+        ],
+      ),
+    );
+    query.dispose();
+    final trimmed = name?.trim() ?? '';
+    if (trimmed.isEmpty || !mounted) return;
+    final places = await searchDashPlaces(trimmed);
+    if (!mounted) return;
+    if (places.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t('destEmpty'))));
+      return;
+    }
+    final picked = places.length == 1
+        ? places.first
+        : await showModalBottomSheet<DashPlace>(
+            context: context,
+            builder: (context) => SafeArea(
+              child: ListView(
+                children: [
+                  for (final place in places)
+                    ListTile(
+                      title: Text(place.name),
+                      onTap: () => Navigator.pop(context, place),
+                    ),
+                ],
+              ),
+            ),
+          );
+    if (picked == null || !mounted) return;
+    await setDashDestination(DashDestination(picked.name, picked.latitude, picked.longitude));
+    if (!mounted) return;
+    setState(() => _destination = picked.name);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t('destSet'))));
   }
 
   Future<void> _loadSaved() async {
@@ -221,11 +285,21 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
             const SizedBox(height: 8),
             Row(
               children: [
-                Expanded(child: _layoutButton(lang.t('dashSplit'), 'split')),
-                const SizedBox(width: 8),
                 Expanded(child: _layoutButton(lang.t('dashMapOnly'), 'map')),
+                const SizedBox(width: 8),
+                Expanded(child: _layoutButton(lang.t('dashGauge'), 'gauge')),
+                const SizedBox(width: 8),
+                Expanded(child: _layoutButton(lang.t('dashSplit'), 'split')),
               ],
             ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _pickDestination,
+              icon: const Icon(Icons.place_outlined),
+              label: Text(_destination == null ? lang.t('destPick') : _destination!),
+            ),
+            if (_destination != null)
+              TextButton(onPressed: _clearDestination, child: Text(lang.t('destClear'))),
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: _pickDashPhoto,
