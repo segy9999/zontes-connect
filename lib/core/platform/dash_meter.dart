@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zontes_connect/core/maps/saved_places.dart';
 import 'package:zontes_connect/core/platform/carbit_capture.dart';
 import 'package:zontes_connect/core/platform/dash_face.dart';
 import 'package:zontes_connect/core/platform/dash_lan.dart';
@@ -118,6 +119,7 @@ Future<void> setDashDestination(DashDestination? destination) async {
     await prefs.remove(dashDestLatKey);
     await prefs.remove(dashDestLngKey);
     await prefs.remove(dashDestNameKey);
+    await setDashRouteLine(null);
   } else {
     _destLat = destination.latitude;
     _destLng = destination.longitude;
@@ -125,6 +127,8 @@ Future<void> setDashDestination(DashDestination? destination) async {
     await prefs.setDouble(dashDestLatKey, destination.latitude);
     await prefs.setDouble(dashDestLngKey, destination.longitude);
     await prefs.setString(dashDestNameKey, destination.name);
+    final route = await loadDashRouteLine() ?? '';
+    await rememberPlace(SavedPlace(name: destination.name, latitude: destination.latitude, longitude: destination.longitude, route: route));
   }
   await _pushMeter();
 }

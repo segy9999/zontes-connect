@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/maps/google_maps_link.dart';
 import 'package:zontes_connect/core/maps/photon_search.dart';
+import 'package:zontes_connect/core/maps/saved_places.dart';
 import 'package:zontes_connect/core/maps/valhalla_route.dart';
 import 'package:zontes_connect/core/platform/carbit_capture.dart';
 import 'package:zontes_connect/core/platform/dash_meter.dart';
@@ -30,6 +31,7 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
   String? _hint;
   String? _routeLine;
   List<DashPlace> _results = const [];
+  List<SavedPlace> _recent = const [];
 
   @override
   void initState() {
@@ -58,8 +60,14 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
 
   Future<void> _loadSaved() async {
     final saved = await loadDashDestination();
-    if (!mounted || saved == null) return;
-    setState(() => _destination = saved.name);
+    final route = await loadDashRouteLine();
+    final recent = await loadRecentPlaces();
+    if (!mounted) return;
+    setState(() {
+      _destination = saved?.name;
+      _routeLine = route;
+      _recent = recent;
+    });
   }
 
   /// نفس قوالب NConnect iOS: `comgooglemaps://?q=…&center=…&zoom=16`
@@ -152,8 +160,6 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
     if (widget.switchToMapLayout) {
       await setDashLayout('map');
     }
-    await setDashDestination(DashDestination(name, place.latitude, place.longitude));
-    // NConnect بيحسب مسار دراجة (Valhalla motorcycle) قبل ما يرسمه على الشاشة.
     String? routeHint;
     try {
       final here = await Geolocator.getLastKnownPosition() ?? await Geolocator.getCurrentPosition();
@@ -165,12 +171,16 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
       );
       if (routes.isNotEmpty) routeHint = routes.first.summary;
     } catch (_) {}
+    await setDashRouteLine(routeHint);
+    await setDashDestination(DashDestination(name, place.latitude, place.longitude));
+    final recent = await loadRecentPlaces();
     if (!mounted) return;
     setState(() {
       _destination = name;
       _routeLine = routeHint;
       _hint = ZcLang.of(context).t('destSet');
       _results = const [];
+      _recent = recent;
     });
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ZcLang.of(context).t('destSet'))));
   }
@@ -268,6 +278,26 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
             icon: const Icon(Icons.search_rounded),
             label: Text(lang.t('destGo')),
           ),
+          if (_recent.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(lang.t('recentPlaces'), style: const TextStyle(color: ZcColors.sub)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final place in _recent)
+                  ActionChip(
+                    label: Text(place.name, style: const TextStyle(color: Colors.white)),
+                    backgroundColor: ZcColors.card,
+                    side: const BorderSide(color: ZcColors.line),
+                    onPressed: _busy
+                        ? null
+                        : () => _pushPlace(GoogleMapsPlace(latitude: place.latitude, longitude: place.longitude, name: place.name)),
+                  ),
+              ],
+            ),
+          ],
           for (final place in _results)
             ListTile(
               title: Text(place.name, style: const TextStyle(color: Colors.white)),

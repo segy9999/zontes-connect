@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:zontes_connect/core/maps/saved_places.dart';
 import 'package:zontes_connect/core/platform/dash_meter.dart';
+import 'package:zontes_connect/features/ride/ride_pulse.dart';
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
 import 'package:zontes_connect/core/protocol/zontes_identity.dart';
 import 'package:zontes_connect/core/protocol/zontes_link_session.dart';
@@ -41,6 +43,7 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
   var _layout = 'split';
   String? _ssid;
   String? _destination;
+  String? _route;
 
   @override
   void initState() {
@@ -58,7 +61,13 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
 
   Future<void> _loadDestination() async {
     final saved = await loadDashDestination();
-    if (mounted) setState(() => _destination = saved?.name);
+    final route = await loadDashRouteLine();
+    if (mounted) {
+      setState(() {
+        _destination = saved?.name;
+        _route = route;
+      });
+    }
   }
 
   Future<void> _loadLayout() async {
@@ -80,7 +89,12 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
 
   Future<void> _clearDestination() async {
     await setDashDestination(null);
-    if (mounted) setState(() => _destination = null);
+    if (mounted) {
+      setState(() {
+        _destination = null;
+        _route = null;
+      });
+    }
   }
 
   Future<void> _pickDestination() async {
@@ -190,6 +204,8 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const RidePulse(),
+            const SizedBox(height: 12),
             ZcPhotoBanner(
               asset: ZcPhotos.qr,
               title: lang.t('dashLink'),
@@ -261,6 +277,11 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
               icon: const Icon(Icons.place_outlined),
               label: Text(_destination == null ? lang.t('destPick') : _destination!),
             ),
+            if (_route != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(_route!, style: const TextStyle(color: ZcColors.cyan, fontWeight: FontWeight.w700)),
+              ),
             if (_destination != null)
               TextButton(onPressed: _clearDestination, child: Text(lang.t('destClear'))),
             const SizedBox(height: 8),

@@ -55,6 +55,10 @@ class ZontesLinkSession {
   var _videoIndexed = false;
   var _videoIndex = 0;
   var _connecting = false;
+  var _userStopped = false;
+  var _retries = 0;
+  Timer? _retry;
+  ZontesDashWifiCredentials? _creds;
   LinkStep? lastStep;
 
   Stream<LinkStep> get steps => _steps.stream;
@@ -69,6 +73,9 @@ class ZontesLinkSession {
 
   Future<void> connect(ZontesDashWifiCredentials creds) async {
     if (_connecting || linked) return;
+    _userStopped = false;
+    _creds = creds;
+    _retry?.cancel();
     _connecting = true;
     _closed = false;
     try {
@@ -77,7 +84,25 @@ class ZontesLinkSession {
       _connecting = false;
       final step = lastStep;
       if (step != null && !_steps.isClosed) _steps.add(step);
+      if (linked) {
+        _retries = 0;
+      } else if (!_userStopped && !_closed) {
+        _armRetry();
+      }
     }
+  }
+
+  /// لو الشاشة لسه ما ردتش، نعيد النداء لوحدنا. الإلغاء اليدوي يوقف المحاولات.
+  void _armRetry() {
+    final creds = _creds;
+    if (creds == null || _userStopped || linked || _retries >= 4) return;
+    _retry?.cancel();
+    final wait = Duration(seconds: 8 + _retries * 6);
+    _retries++;
+    _retry = Timer(wait, () {
+      if (_userStopped || linked || _connecting) return;
+      unawaited(connect(creds));
+    });
   }
 
   Future<void> _connect(ZontesDashWifiCredentials creds) async {
@@ -138,6 +163,10 @@ class ZontesLinkSession {
   }
 
   Future<void> close() async {
+    _userStopped = true;
+    _retries = 0;
+    _retry?.cancel();
+    _retry = null;
     _closed = true;
     _dashCalled = false;
     _syncClock = false;

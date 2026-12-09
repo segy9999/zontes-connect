@@ -7,6 +7,7 @@ import 'package:zontes_connect/core/protocol/bike_control_client.dart';
 import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/carplay/carplay_screen.dart';
+import 'package:zontes_connect/features/ride/ride_pulse.dart';
 import 'package:zontes_connect/features/dvr/dvr_screen.dart';
 import 'package:zontes_connect/features/map/google_dest_screen.dart';
 import 'package:zontes_connect/features/status/status_screen.dart';
@@ -15,6 +16,8 @@ import 'package:zontes_connect/features/dashboard/dashboard_screen.dart';
 import 'package:zontes_connect/features/dashboard/dash_preview.dart';
 import 'package:zontes_connect/features/home/power_button.dart';
 import 'package:zontes_connect/core/platform/ride_place.dart';
+import 'package:zontes_connect/core/storage/credentials_store.dart';
+import 'package:zontes_connect/features/ride/ride_connect_screen.dart';
 import 'package:zontes_connect/services/scooter_remote.dart';
 
 String _dashName(DashStyle style) {
@@ -63,6 +66,14 @@ class HomeScreen extends StatelessWidget {
               const SizedBox(height: 10),
               _Note(text: '${lang.t('hotLine')} · ${remote.leaveHint?.temp}°', color: ZcColors.gold),
             ],
+            const SizedBox(height: 12),
+            RidePulse(
+              onOpen: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => RideConnectScreen(store: CredentialsStore())),
+                );
+              },
+            ),
             const SizedBox(height: 12),
             _Hero(),
             Center(
