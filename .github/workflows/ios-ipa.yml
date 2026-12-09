@@ -1,6 +1,8 @@
 name: iOS IPA
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -54,3 +56,19 @@ jobs:
           name: zontes-connect-unsigned-ipa
           path: zontes-connect-unsigned.ipa
           if-no-files-found: error
+
+      - name: Send IPA to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TELEGRAM_BOT_TOKEN}" ] || [ -z "${TELEGRAM_CHAT_ID}" ]; then
+            echo "Telegram secrets are not set. The IPA stays as a workflow artifact."
+            exit 0
+          fi
+          curl -fsS \
+            -F "chat_id=${TELEGRAM_CHAT_ID}" \
+            -F "document=@zontes-connect-unsigned.ipa" \
+            -F "caption=Zontes Connect unsigned IPA" \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument"
