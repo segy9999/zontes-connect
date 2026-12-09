@@ -6,11 +6,13 @@ import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/maps/google_maps_link.dart';
+import 'package:zontes_connect/core/maps/photon_search.dart';
+import 'package:zontes_connect/core/maps/valhalla_route.dart';
 import 'package:zontes_connect/core/platform/carbit_capture.dart';
 import 'package:zontes_connect/core/platform/dash_meter.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 
-/// زي NConnect: افتح خرائط Google على الموبايل، اختار الوجهة، تتظبط على الشاشة مباشرة.
+/// زي NConnect على الآيفون: افتح Google Maps → اختار الوجهة → تتظبط على الشاشة مباشرة.
 class GoogleDestScreen extends StatefulWidget {
   const GoogleDestScreen({super.key, this.switchToMapLayout = true});
 
@@ -26,6 +28,8 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
   var _busy = false;
   String? _destination;
   String? _hint;
+  String? _routeLine;
+  List<DashPlace> _results = const [];
 
   @override
   void initState() {
@@ -33,7 +37,6 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_loadSaved());
-      // على الآيفون: افتح تطبيق خرائط Google فور اختيار الخريطة، زي NConnect.
       unawaited(_openGoogleMaps());
     });
   }
@@ -59,23 +62,30 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
     setState(() => _destination = saved.name);
   }
 
+  /// نفس قوالب NConnect iOS: `comgooglemaps://?q=…&center=…&zoom=16`
   Future<void> _openGoogleMaps() async {
     final lang = ZcLang.of(context);
     Position? here;
     try {
-      here = await Geolocator.getLastKnownPosition();
+      here = await Geolocator.getLastKnownPosition() ?? await Geolocator.getCurrentPosition();
     } catch (_) {}
+    final lat = here?.latitude;
+    final lng = here?.longitude;
     final schemes = <Uri>[
-      if (here != null)
-        Uri.parse('comgooglemaps://?center=${here.latitude},${here.longitude}&zoom=15'),
+      if (lat != null && lng != null)
+        Uri.parse(
+          'comgooglemaps://?q=${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}'
+          '&center=${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}&zoom=16',
+        ),
       Uri.parse('comgooglemaps://'),
-      if (here != null)
-        Uri.parse('https://www.google.com/maps/@${here.latitude},${here.longitude},15z'),
+      if (lat != null && lng != null)
+        Uri.parse('https://www.google.com/maps/search/?api=1&query=${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}'),
+      Uri.parse('https://maps.google.com'),
       Uri.parse('https://www.google.com/maps'),
     ];
     for (final uri in schemes) {
       try {
-        if (await canLaunchUrl(uri) && await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
           if (mounted) setState(() => _hint = lang.t('gmapShareHint'));
           return;
         }
@@ -115,31 +125,21 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
         await _pushPlace(fromLink);
         return;
       }
-      final places = await searchDashPlaces(trimmed);
+      Position? here;
+      try {
+        here = await Geolocator.getLastKnownPosition();
+      } catch (_) {}
+      // NConnect: Photon أولاً، وبعدين MapKit على الآيفون كاحتياطي.
+      var places = await searchPhotonPlaces(trimmed, nearLat: here?.latitude, nearLng: here?.longitude);
+      if (places.isEmpty) places = await searchDashPlaces(trimmed);
       if (!mounted) return;
       if (places.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t('destEmpty'))));
+        setState(() => _results = const []);
         return;
       }
-      final picked = places.length == 1
-          ? places.first
-          : await showModalBottomSheet<DashPlace>(
-              context: context,
-              backgroundColor: ZcColors.card,
-              builder: (context) => SafeArea(
-                child: ListView(
-                  children: [
-                    for (final place in places)
-                      ListTile(
-                        title: Text(place.name, style: const TextStyle(color: Colors.white)),
-                        onTap: () => Navigator.pop(context, place),
-                      ),
-                  ],
-                ),
-              ),
-            );
-      if (picked == null || !mounted) return;
-      await _pushPlace(GoogleMapsPlace(latitude: picked.latitude, longitude: picked.longitude, name: picked.name));
+      setState(() => _results = places);
+      if (places.length == 1) await _pushPlace(GoogleMapsPlace(latitude: places.first.latitude, longitude: places.first.longitude, name: places.first.name));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -153,10 +153,24 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
       await setDashLayout('map');
     }
     await setDashDestination(DashDestination(name, place.latitude, place.longitude));
+    // NConnect بيحسب مسار دراجة (Valhalla motorcycle) قبل ما يرسمه على الشاشة.
+    String? routeHint;
+    try {
+      final here = await Geolocator.getLastKnownPosition() ?? await Geolocator.getCurrentPosition();
+      final routes = await fetchMotorcycleRoutes(
+        fromLat: here.latitude,
+        fromLng: here.longitude,
+        toLat: place.latitude,
+        toLng: place.longitude,
+      );
+      if (routes.isNotEmpty) routeHint = routes.first.summary;
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
       _destination = name;
+      _routeLine = routeHint;
       _hint = ZcLang.of(context).t('destSet');
+      _results = const [];
     });
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ZcLang.of(context).t('destSet'))));
   }
@@ -164,7 +178,10 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
   Future<void> _clear() async {
     await setDashDestination(null);
     if (!mounted) return;
-    setState(() => _destination = null);
+    setState(() {
+      _destination = null;
+      _routeLine = null;
+    });
   }
 
   @override
@@ -194,6 +211,8 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
                 if (_destination != null) ...[
                   const SizedBox(height: 10),
                   Text('${lang.t('destPick')}: $_destination', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                  if (_routeLine != null)
+                    Text(_routeLine!, style: const TextStyle(color: ZcColors.cyan, fontWeight: FontWeight.w700)),
                 ],
               ],
             ),
@@ -249,6 +268,14 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
             icon: const Icon(Icons.search_rounded),
             label: Text(lang.t('destGo')),
           ),
+          for (final place in _results)
+            ListTile(
+              title: Text(place.name, style: const TextStyle(color: Colors.white)),
+              subtitle: Text('${place.latitude.toStringAsFixed(4)}, ${place.longitude.toStringAsFixed(4)}', style: const TextStyle(color: ZcColors.sub, fontSize: 12)),
+              onTap: _busy
+                  ? null
+                  : () => _pushPlace(GoogleMapsPlace(latitude: place.latitude, longitude: place.longitude, name: place.name)),
+            ),
           if (_destination != null) ...[
             const SizedBox(height: 8),
             TextButton(onPressed: _clear, child: Text(lang.t('destClear'))),

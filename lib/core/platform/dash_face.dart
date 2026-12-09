@@ -19,7 +19,7 @@ const dashFaces = <String, DashFace>{
   'night': DashFace(id: 'night', accent: 0x7AD7FF, fill: 0x071018, asset: 'assets/gauges/gauge_night.jpg'),
   'amber': DashFace(id: 'amber', accent: 0xE8B84B, fill: 0x1A1208, asset: 'assets/gauges/gauge_amber.jpg'),
   'shore': DashFace(id: 'shore', accent: 0x3EF0E0, fill: 0x042028, asset: 'assets/gauges/gauge_cyan.jpg'),
-  'berlint': DashFace(id: 'berlint', accent: 0xE8B84B, fill: 0x1A120C),
+  'berlint': DashFace(id: 'berlint', accent: 0xE8B84B, fill: 0x1A120C, asset: 'assets/gauges/gauge_berlint.jpg'),
   'carbon': DashFace(id: 'carbon', accent: 0x00AEEF, fill: 0x0A0C10),
   'horizon': DashFace(id: 'horizon', accent: 0xFFB020, fill: 0x070604),
   'orbit': DashFace(id: 'orbit', accent: 0x7C5CFF, fill: 0x04121C),

@@ -8,6 +8,7 @@ import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/carplay/carplay_screen.dart';
 import 'package:zontes_connect/features/dvr/dvr_screen.dart';
+import 'package:zontes_connect/features/map/google_dest_screen.dart';
 import 'package:zontes_connect/features/status/status_screen.dart';
 import 'package:zontes_connect/features/youtube/youtube_split_screen.dart';
 import 'package:zontes_connect/features/dashboard/dashboard_screen.dart';
@@ -157,6 +158,13 @@ class HomeScreen extends StatelessWidget {
               subtitle: lang.t('carplayHomeSub'),
               icon: Icons.directions_car_filled_rounded,
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CarPlayScreen())),
+            ),
+            const SizedBox(height: 12),
+            _CarPlayCard(
+              title: lang.t('gmapTitle'),
+              subtitle: lang.t('gmapOpen'),
+              icon: Icons.map_rounded,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GoogleDestScreen())),
             ),
             const SizedBox(height: 12),
             _CarPlayCard(
