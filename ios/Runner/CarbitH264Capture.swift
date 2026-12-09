@@ -119,6 +119,7 @@ final class CarbitH264Capture: NSObject {
     let clamped = min(350, max(0, speedKmh))
     let turns = min(20000, max(0, rpm))
     lock.lock()
+    let readingChanged = clamped != self.speedKmh || turns != self.rpm
     self.speedKmh = clamped
     self.rpm = turns
     self.frontBar = bar(frontBar)
@@ -154,6 +155,7 @@ final class CarbitH264Capture: NSObject {
     }
     let pathChanged = backgroundPath != storedPath
     if pathChanged { storedPath = backgroundPath }
+    if readingChanged { forceNextKey = true }
     let center = mapCenter
     let dest = destination
     lock.unlock()
@@ -787,9 +789,15 @@ final class CarbitH264Capture: NSObject {
       let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
       x -= width / 2
     }
+    // The photo is drawn in a flipped CTM, then flipRows turns the buffer upright.
+    // Text drawn in the normal CTM ends up upside down after that same row flip.
+    context.saveGState()
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 1, y: -1)
     context.textMatrix = .identity
-    context.textPosition = CGPoint(x: x, y: point.y)
+    context.textPosition = CGPoint(x: x, y: CGFloat(height) - point.y)
     CTLineDraw(line, context)
+    context.restoreGState()
   }
 
   private func appendFrame(_ data: Data, key: Bool) {

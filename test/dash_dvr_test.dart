@@ -57,6 +57,7 @@ void main() {
     expect(tireBar(packet?.rearBar), 2.51);
     expect(parseDashTelem('NC_THEME_OK|spd=4|rpm=900|tpms=2.1/2.4|')?.speedKmh, 4);
     expect(vehicleKmh(4), 4);
+    expect(parseDashTelem('spd=36|rpm=2500|fb=2.2|rb=2.4|')?.speedKmh, 36);
     expect(parseDashTelem('PING'), isNull);
     expect(vehicleKmh(null), 0);
     expect(vehicleRpm(null), 0);
