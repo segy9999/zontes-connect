@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:zontes_connect/app.dart';
+import 'package:zontes_connect/fresh/ride_app.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ZontesConnectApp());
+  runApp(const RideApp());
 }
