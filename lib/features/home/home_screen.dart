@@ -81,22 +81,53 @@ class HomeScreen extends StatelessWidget {
                 power: remote.power,
                 enabled: remote.canStart,
                 onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
                   if (!remote.canStart) {
                     await remote.connectScooter();
                     if (!context.mounted || !remote.canStart) {
-                      if (context.mounted && remote.lastError != null) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t(remote.lastError!))));
-                      }
+                      messenger.showSnackBar(SnackBar(content: Text(lang.t(remote.lastError ?? 'noReply'))));
                       return;
                     }
                   }
+                  if (remote.power == ScooterPower.starting || remote.power == ScooterPower.stopping) {
+                    return;
+                  }
+                  final turningOn = remote.power == ScooterPower.off;
                   await remote.togglePower();
-                  if (!context.mounted || remote.lastError == null) return;
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t(remote.lastError!))));
+                  if (!context.mounted) {
+                    return;
+                  }
+                  if (remote.lastError != null) {
+                    messenger.showSnackBar(SnackBar(content: Text(lang.t(remote.lastError!))));
+                    return;
+                  }
+                  final on = remote.power == ScooterPower.running;
+                  if (turningOn != on) {
+                    return;
+                  }
+                  final mark = on ? ZcColors.ok : ZcColors.red;
+                  messenger.showSnackBar(
+                    SnackBar(
+                      backgroundColor: mark,
+                      duration: const Duration(seconds: 3),
+                      content: Row(
+                        children: [
+                          Icon(on ? Icons.check_circle_rounded : Icons.power_settings_new_rounded, color: Colors.black),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              lang.t(on ? 'powerOnDone' : 'powerOffDone'),
+                              style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
                 },
               ),
             ),
-            Center(child: StatusPill(power: remote.power, linked: remote.canStart)),
+            StatusPill(power: remote.power, linked: remote.canStart, connecting: remote.link == LinkState.connecting),
             const SizedBox(height: 16),
             Row(
               children: [
