@@ -169,8 +169,15 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
         toLat: place.latitude,
         toLng: place.longitude,
       );
-      if (routes.isNotEmpty) routeHint = routes.first.summary;
-    } catch (_) {}
+      if (routes.isNotEmpty) {
+        routeHint = routes.first.summary;
+        await setDashRoutePoints(routes.first.points);
+      } else {
+        await setDashRoutePoints(const []);
+      }
+    } catch (_) {
+      await setDashRoutePoints(const []);
+    }
     await setDashRouteLine(routeHint);
     await setDashDestination(DashDestination(name, place.latitude, place.longitude));
     final recent = await loadRecentPlaces();

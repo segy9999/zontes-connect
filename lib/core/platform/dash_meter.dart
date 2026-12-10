@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zontes_connect/core/maps/map_follow.dart';
 import 'package:zontes_connect/core/maps/saved_places.dart';
+import 'package:zontes_connect/core/maps/valhalla_route.dart';
 import 'package:zontes_connect/core/platform/carbit_capture.dart';
 import 'package:zontes_connect/core/platform/dash_face.dart';
 import 'package:zontes_connect/core/platform/dash_lan.dart';
@@ -20,6 +22,7 @@ const dashStyleKey = 'zc_remote_dash';
 const dashDestLatKey = 'zc_dest_lat';
 const dashDestLngKey = 'zc_dest_lng';
 const dashDestNameKey = 'zc_dest_name';
+const dashRoutePtsKey = 'zc_route_pts';
 
 int _speedKmh = 0;
 int _rpm = 0;
@@ -35,6 +38,7 @@ double? _sentLng;
 double? _destLat;
 double? _destLng;
 String? _destName;
+List<RoutePoint> _routePoints = const [];
 String _layout = 'split';
 String? _carplayPanel;
 String _carplayDetail = '';
@@ -136,6 +140,7 @@ Future<void> setDashDestination(DashDestination? destination) async {
     await prefs.remove(dashDestLngKey);
     await prefs.remove(dashDestNameKey);
     await setDashRouteLine(null);
+    await setDashRoutePoints(const []);
   } else {
     _destLat = destination.latitude;
     _destLng = destination.longitude;
@@ -149,6 +154,38 @@ Future<void> setDashDestination(DashDestination? destination) async {
   await _pushMeter();
 }
 
+/// خط الدراجة من Valhalla. الخريطة ترسمه بدل توجيه السيارة بتاع Apple.
+Future<void> setDashRoutePoints(List<RoutePoint> points) async {
+  _routePoints = points;
+  final prefs = await SharedPreferences.getInstance();
+  if (points.isEmpty) {
+    await prefs.remove(dashRoutePtsKey);
+    return;
+  }
+  await prefs.setString(
+    dashRoutePtsKey,
+    points.map((point) => '${point.latitude.toStringAsFixed(5)},${point.longitude.toStringAsFixed(5)}').join(';'),
+  );
+}
+
+Future<void> _loadRoutePoints() async {
+  final raw = (await SharedPreferences.getInstance()).getString(dashRoutePtsKey);
+  if (raw == null || raw.isEmpty) {
+    _routePoints = const [];
+    return;
+  }
+  final points = <RoutePoint>[];
+  for (final pair in raw.split(';')) {
+    final bits = pair.split(',');
+    if (bits.length != 2) continue;
+    final lat = double.tryParse(bits[0]);
+    final lng = double.tryParse(bits[1]);
+    if (lat == null || lng == null) continue;
+    points.add(RoutePoint(lat, lng));
+  }
+  _routePoints = points;
+}
+
 /// يبعت الصورة المحفوظة فورًا، ثم يتابع GPS من غير ما يتعطّل رد الفيديو.
 Future<void> startDashMeter() async {
   final epoch = _meterEpoch;
@@ -157,6 +194,7 @@ Future<void> startDashMeter() async {
   try {
     _style = dashFaceFor((await SharedPreferences.getInstance()).getString(dashStyleKey)).id;
   } catch (_) {}
+  await _loadRoutePoints();
   final savedDest = await loadDashDestination();
   if (savedDest != null) {
     _destLat = savedDest.latitude;
@@ -366,5 +404,6 @@ Future<void> _pushMeter({bool reloadImage = false}) async {
     fill: face.fill,
     panel: panel ?? 'home',
     detail: _carplayDetail,
+    route: packRoute(_routePoints),
   );
 }

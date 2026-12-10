@@ -117,7 +117,8 @@ import UIKit
           accent: accent,
           fill: fill,
           panel: args?["panel"] as? String ?? "home",
-          detail: args?["detail"] as? String ?? ""
+          detail: args?["detail"] as? String ?? "",
+          route: DashRoute.parseRoute(args?["route"])
         )
         result(nil)
       case "searchPlaces":
@@ -134,6 +135,18 @@ import UIKit
 
 /// بوابة واجهة الواي فاي en0 من جدول التوجيه، مش تخمين عنوان.
 enum DashRoute {
+  static func parseRoute(_ raw: Any?) -> [CLLocationCoordinate2D] {
+    guard let numbers = raw as? [NSNumber], numbers.count >= 4, numbers.count % 2 == 0 else { return [] }
+    var coords: [CLLocationCoordinate2D] = []
+    coords.reserveCapacity(numbers.count / 2)
+    var index = 0
+    while index < numbers.count {
+      coords.append(CLLocationCoordinate2D(latitude: numbers[index].doubleValue, longitude: numbers[index + 1].doubleValue))
+      index += 2
+    }
+    return coords
+  }
+
   fileprivate static let prefixes = [
     "192.168.3.", "192.168.2.", "192.168.49.", "192.168.43.",
     "192.168.10.", "192.168.4.", "192.72.1.",

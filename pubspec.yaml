@@ -1,7 +1,7 @@
 name: zontes_connect
 description: نسخة مبسطة من تجربة NConnect — Zontes فقط (Android + iOS).
 publish_to: "none"
-version: 0.2.0+5
+version: 0.2.0+6
 
 environment:
   sdk: ^3.5.0

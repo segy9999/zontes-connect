@@ -71,6 +71,7 @@ Future<void> setCarbitMeter({
   int fill = 0x1A0A14,
   String panel = 'home',
   String detail = '',
+  List<double> route = const [],
 }) async {
   if (!Platform.isIOS) return;
   final mode = layout == 'map' || layout == 'gauge' || layout == 'carplay' ? layout : 'split';
@@ -92,6 +93,7 @@ Future<void> setCarbitMeter({
       'fill': fill,
       'panel': panel,
       'detail': detail,
+      'route': route,
     });
   } catch (_) {}
 }
