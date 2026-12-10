@@ -45,6 +45,7 @@ final class CarbitH264Capture: NSObject {
   private var projection = "split"
   private var carplayPanel = "home"
   private var carplayDetail = ""
+  private var navBanner = ""
   private var mapCenter: CLLocationCoordinate2D?
   private var course: CLLocationDirection = -1
   private var mapImage: CGImage?
@@ -124,7 +125,8 @@ final class CarbitH264Capture: NSObject {
     fill: Int = 0x1A0A14,
     panel: String = "home",
     detail: String = "",
-    route: [CLLocationCoordinate2D] = []
+    route: [CLLocationCoordinate2D] = [],
+    banner: String = ""
   ) {
     let clamped = min(350, max(0, speedKmh))
     let turns = min(20000, max(0, rpm))
@@ -151,7 +153,8 @@ final class CarbitH264Capture: NSObject {
     let nextLayout = layout == "map" || layout == "gauge" || layout == "carplay" ? layout : "split"
     let layoutChanged = nextLayout != projection
     projection = nextLayout
-    let panelChanged = panel != carplayPanel || detail != carplayDetail
+    let panelChanged = panel != carplayPanel || detail != carplayDetail || banner != navBanner
+    navBanner = banner
     carplayPanel = panel.isEmpty ? "home" : panel
     carplayDetail = detail
     if !route.isEmpty || phoneRoute {
@@ -410,6 +413,7 @@ final class CarbitH264Capture: NSObject {
         at: CGPoint(x: mapRect.minX + mapRect.width * layout.puckX, y: mapRect.minY + mapRect.height * layout.puckY),
         course: layout.course
       )
+      drawNavBanner(in: context, mapRect: mapRect, text: layout.banner)
     }
     if !mapOnly {
       let gauge = gaugeOnly
@@ -476,11 +480,12 @@ final class CarbitH264Capture: NSObject {
     panel: String,
     detail: String,
     puckX: CGFloat,
-    puckY: CGFloat
+    puckY: CGFloat,
+    banner: String
   ) {
     lock.lock()
     defer { lock.unlock() }
-    return (projection, speedKmh, rpm, frontBar, rearBar, course, themeName, accentRGB, fillRGB, carplayPanel, carplayDetail, puckX, puckY)
+    return (projection, speedKmh, rpm, frontBar, rearBar, course, themeName, accentRGB, fillRGB, carplayPanel, carplayDetail, puckX, puckY, navBanner)
   }
 
   private func mapPanel(canvas: CGSize, mapOnly: Bool) -> CGRect {
@@ -689,6 +694,18 @@ final class CarbitH264Capture: NSObject {
       self.lock.unlock()
       self.requestSync()
     }
+  }
+
+  /// شريط التوجيه فوق الخريطة: الخطوة الجاية والمسافة المتبقية.
+  private func drawNavBanner(in context: CGContext, mapRect: CGRect, text: String) {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    let bar = CGRect(x: mapRect.minX + 10, y: mapRect.maxY - 58, width: max(40, mapRect.width - 20), height: 46)
+    context.setFillColor(CGColor(red: 0.02, green: 0.08, blue: 0.16, alpha: 0.88))
+    context.addPath(CGPath(roundedRect: bar, cornerWidth: 12, cornerHeight: 12, transform: nil))
+    context.fillPath()
+    let ink = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+    draw(trimmed, at: CGPoint(x: bar.midX, y: bar.midY + 6), size: min(28, bar.height * 0.42), context: context, color: ink, center: true)
   }
 
   private func drawAppleMap(in context: CGContext, rect: CGRect) {
@@ -942,12 +959,19 @@ final class CarbitH264Capture: NSObject {
   }
 
   private func draw(_ text: String, at point: CGPoint, size: CGFloat, context: CGContext, color: CGColor, center: Bool) {
-    let font = CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
+    let uiFont = UIFont.systemFont(ofSize: size, weight: .bold)
+    let font = CTFontCreateWithFontDescriptor(uiFont.fontDescriptor, size, nil)
     let attrs: [NSAttributedString.Key: Any] = [
       .font: font,
       .foregroundColor: color,
     ]
-    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+    var styled = attrs
+    if text.unicodeScalars.contains(where: { (0x0600...0x06FF).contains($0.value) }) {
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.baseWritingDirection = .rightToLeft
+      styled[.paragraphStyle] = paragraph
+    }
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: styled))
     var x = point.x
     if center {
       let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))

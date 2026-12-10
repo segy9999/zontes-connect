@@ -8,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zontes_connect/core/maps/map_follow.dart';
+import 'package:zontes_connect/core/maps/nav_cue.dart';
 import 'package:zontes_connect/core/maps/saved_places.dart';
 import 'package:zontes_connect/core/maps/valhalla_route.dart';
 import 'package:zontes_connect/core/platform/carbit_capture.dart';
@@ -23,6 +24,7 @@ const dashDestLatKey = 'zc_dest_lat';
 const dashDestLngKey = 'zc_dest_lng';
 const dashDestNameKey = 'zc_dest_name';
 const dashRoutePtsKey = 'zc_route_pts';
+const dashRouteStepsKey = 'zc_route_steps';
 
 int _speedKmh = 0;
 int _rpm = 0;
@@ -39,6 +41,7 @@ double? _destLat;
 double? _destLng;
 String? _destName;
 List<RoutePoint> _routePoints = const [];
+List<RouteStep> _routeSteps = const [];
 String _layout = 'split';
 String? _carplayPanel;
 String _carplayDetail = '';
@@ -141,6 +144,7 @@ Future<void> setDashDestination(DashDestination? destination) async {
     await prefs.remove(dashDestNameKey);
     await setDashRouteLine(null);
     await setDashRoutePoints(const []);
+    await setDashRouteSteps(const []);
   } else {
     _destLat = destination.latitude;
     _destLng = destination.longitude;
@@ -186,6 +190,51 @@ Future<void> _loadRoutePoints() async {
   _routePoints = points;
 }
 
+Future<void> _loadRouteSteps() async {
+  final raw = (await SharedPreferences.getInstance()).getString(dashRouteStepsKey);
+  if (raw == null || raw.isEmpty) {
+    _routeSteps = const [];
+    return;
+  }
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) {
+      _routeSteps = const [];
+      return;
+    }
+    final steps = <RouteStep>[];
+    for (final item in decoded) {
+      if (item is! Map) continue;
+      final text = item['t']?.toString() ?? '';
+      if (text.isEmpty) continue;
+      steps.add(RouteStep(
+        instruction: text,
+        meters: (item['m'] as num?)?.toDouble() ?? 0,
+        begin: (item['b'] as num?)?.toInt() ?? 0,
+        end: (item['e'] as num?)?.toInt() ?? 0,
+      ));
+    }
+    _routeSteps = steps;
+  } catch (_) {
+    _routeSteps = const [];
+  }
+}
+
+Future<void> setDashRouteSteps(List<RouteStep> steps) async {
+  _routeSteps = steps;
+  final prefs = await SharedPreferences.getInstance();
+  if (steps.isEmpty) {
+    await prefs.remove(dashRouteStepsKey);
+    return;
+  }
+  await prefs.setString(
+    dashRouteStepsKey,
+    jsonEncode([
+      for (final step in steps) {'t': step.instruction, 'm': step.meters, 'b': step.begin, 'e': step.end},
+    ]),
+  );
+}
+
 /// يبعت الصورة المحفوظة فورًا، ثم يتابع GPS من غير ما يتعطّل رد الفيديو.
 Future<void> startDashMeter() async {
   final epoch = _meterEpoch;
@@ -195,6 +244,7 @@ Future<void> startDashMeter() async {
     _style = dashFaceFor((await SharedPreferences.getInstance()).getString(dashStyleKey)).id;
   } catch (_) {}
   await _loadRoutePoints();
+  await _loadRouteSteps();
   final savedDest = await loadDashDestination();
   if (savedDest != null) {
     _destLat = savedDest.latitude;
@@ -405,5 +455,6 @@ Future<void> _pushMeter({bool reloadImage = false}) async {
     panel: panel ?? 'home',
     detail: _carplayDetail,
     route: packRoute(_routePoints),
+    banner: navBanner(points: _routePoints, steps: _routeSteps, latitude: _lat, longitude: _lng),
   );
 }

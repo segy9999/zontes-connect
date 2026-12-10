@@ -119,7 +119,8 @@ import UIKit
           fill: fill,
           panel: args?["panel"] as? String ?? "home",
           detail: args?["detail"] as? String ?? "",
-          route: DashRoute.parseRoute(args?["route"])
+          route: DashRoute.parseRoute(args?["route"]),
+          banner: args?["banner"] as? String ?? ""
         )
         result(nil)
       case "searchPlaces":

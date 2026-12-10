@@ -157,6 +157,7 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
     final name = place.name?.trim().isNotEmpty == true
         ? place.name!.trim()
         : '${place.latitude.toStringAsFixed(5)}, ${place.longitude.toStringAsFixed(5)}';
+    final language = ZcLang.of(context).locale.languageCode == 'ar' ? 'ar' : 'en-US';
     if (widget.switchToMapLayout) {
       await setDashLayout('map');
     }
@@ -168,15 +169,19 @@ class _GoogleDestScreenState extends State<GoogleDestScreen> with WidgetsBinding
         fromLng: here.longitude,
         toLat: place.latitude,
         toLng: place.longitude,
+        language: language,
       );
       if (routes.isNotEmpty) {
         routeHint = routes.first.summary;
         await setDashRoutePoints(routes.first.points);
+        await setDashRouteSteps(routes.first.steps);
       } else {
         await setDashRoutePoints(const []);
+        await setDashRouteSteps(const []);
       }
     } catch (_) {
       await setDashRoutePoints(const []);
+      await setDashRouteSteps(const []);
     }
     await setDashRouteLine(routeHint);
     await setDashDestination(DashDestination(name, place.latitude, place.longitude));
