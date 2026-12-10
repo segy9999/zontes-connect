@@ -15,7 +15,14 @@ DashTelem? parseDashTelem(String raw) {
   final text = raw.replaceAll('\u0000', '').trim();
   final telem = text.contains('NC_TELEM|');
   final theme = text.contains('NC_THEME_OK|');
-  final bare = !telem && !theme && (text.contains('spd=') || text.contains('rpm=') || text.contains('fb=') || text.contains('rb='));
+  final bare = !telem &&
+      !theme &&
+      (text.contains('spd=') ||
+          text.contains('speed=') ||
+          text.contains('rpm=') ||
+          text.contains('rotarySpeed=') ||
+          text.contains('fb=') ||
+          text.contains('rb='));
   if (!telem && !theme && !bare) return null;
   final body = telem || theme ? text.substring(text.indexOf(telem ? 'NC_TELEM|' : 'NC_THEME_OK|')) : '|$text';
 
@@ -39,6 +46,17 @@ DashTelem? parseDashTelem(String raw) {
     return asDouble.round();
   }
 
+  /// العداد التحتاني بيعرض اللفات ×1000. `2.3` يعني 2300 لفة، مش لفّتين.
+  int? turns(String key) {
+    final value = field(key);
+    if (value == null) return null;
+    final asDouble = double.tryParse(value);
+    if (asDouble != null && value.contains('.') && asDouble >= 0 && asDouble < 30) {
+      return (asDouble * 1000).round();
+    }
+    return whole(key);
+  }
+
   double? bar(String key) {
     final value = field(key);
     if (value == null) return null;
@@ -55,7 +73,12 @@ DashTelem? parseDashTelem(String raw) {
     front ??= double.tryParse(parts.first.trim());
     if (parts.length > 1) rear ??= double.tryParse(parts[1].trim());
   }
-  return DashTelem(speedKmh: whole('spd'), rpm: whole('rpm'), frontBar: front, rearBar: rear);
+  return DashTelem(
+    speedKmh: whole('spd') ?? whole('speed'),
+    rpm: turns('rpm') ?? turns('rotarySpeed'),
+    frontBar: front,
+    rearBar: rear,
+  );
 }
 
 /// ضغط من رد `0x204b1` كما يفكه `AbstractC4552di1.m8157e` / `m8159g` ثم `C6274yW0.m12772b` (البايت / 10 = بار).
@@ -139,6 +162,16 @@ DashTelem? parseCarbitVehicleJson(String raw) {
     return asDouble.round();
   }
 
+  int? turns(Object? value) {
+    if (value == null) return null;
+    final text = value.toString().trim();
+    final asDouble = double.tryParse(text);
+    if (asDouble != null && text.contains('.') && asDouble >= 0 && asDouble < 30) {
+      return (asDouble * 1000).round();
+    }
+    return whole(value);
+  }
+
   double? pressure(Object? value) {
     if (value == null) return null;
     final parsed = double.tryParse(value.toString().trim());
@@ -156,7 +189,7 @@ DashTelem? parseCarbitVehicleJson(String raw) {
   }
   return DashTelem(
     speedKmh: whole(data['speed']),
-    rpm: whole(data['rotarySpeed']),
+    rpm: turns(data['rotarySpeed'] ?? data['rpm']),
     frontBar: front,
     rearBar: rear,
   );

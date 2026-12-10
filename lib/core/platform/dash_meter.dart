@@ -193,22 +193,18 @@ void ingestCarbitFrame(int cmd, List<int> body) {
 
 Future<void> _applyTelem(DashTelem packet) async {
   var changed = false;
-  if (packet.speedKmh != null || packet.rpm != null || packet.frontBar != null || packet.rearBar != null) {
-    _telemAt = DateTime.now();
+  final speed = packet.speedKmh == null ? null : vehicleKmh(packet.speedKmh);
+  final rpm = packet.rpm == null ? null : vehicleRpm(packet.rpm);
+  final live = (speed != null && speed > 0) || (rpm != null && rpm > 0) || packet.frontBar != null || packet.rearBar != null;
+  if (live) _telemAt = DateTime.now();
+  // صفر من باكتة فاضية ما يمسحش سرعة الـ GPS. العداد التحتاني لسه بيقرأ والباكتة لسه ما جابتش الرقم.
+  if (speed != null && speed > 0 && speed != _speedKmh) {
+    _speedKmh = speed;
+    changed = true;
   }
-  if (packet.speedKmh != null) {
-    final speed = vehicleKmh(packet.speedKmh);
-    if (speed != _speedKmh) {
-      _speedKmh = speed;
-      changed = true;
-    }
-  }
-  if (packet.rpm != null) {
-    final rpm = vehicleRpm(packet.rpm);
-    if (rpm != _rpm) {
-      _rpm = rpm;
-      changed = true;
-    }
+  if (rpm != null && rpm > 0 && rpm != _rpm) {
+    _rpm = rpm;
+    changed = true;
   }
   final front = tireBar(packet.frontBar);
   final rear = tireBar(packet.rearBar);
@@ -231,7 +227,11 @@ bool _telemFresh() {
 
 Future<void> _watchSpeed(int epoch) async {
   try {
-    final permission = await Geolocator.checkPermission();
+    var permission = await Geolocator.checkPermission();
+    if (epoch != _meterEpoch) return;
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
     if (epoch != _meterEpoch) return;
     if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) return;
     if (!await Geolocator.isLocationServiceEnabled()) return;

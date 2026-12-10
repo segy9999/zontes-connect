@@ -27,7 +27,8 @@ void main() {
   test('GPS speed fallback returns km/h when the fix is usable', () {
     expect(kmhFromFix(speedMps: 0, accuracyMeters: 5), 0);
     expect(kmhFromFix(speedMps: 10, accuracyMeters: 8), 36);
-    expect(kmhFromFix(speedMps: 10, accuracyMeters: 80), 0);
+    expect(kmhFromFix(speedMps: 10, accuracyMeters: 80), 36);
+    expect(kmhFromFix(speedMps: 10, accuracyMeters: 250), 0);
   });
 
   test('Valhalla polyline6 decoder matches NConnect route shapes', () {

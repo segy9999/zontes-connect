@@ -58,6 +58,8 @@ void main() {
     expect(parseDashTelem('NC_THEME_OK|spd=4|rpm=900|tpms=2.1/2.4|')?.speedKmh, 4);
     expect(vehicleKmh(4), 4);
     expect(parseDashTelem('spd=36|rpm=2500|fb=2.2|rb=2.4|')?.speedKmh, 36);
+    expect(parseDashTelem('NC_TELEM|spd=20|rpm=2.3|fb=2.1|rb=2.4|')?.rpm, 2300);
+    expect(parseDashTelem('speed=20|rotarySpeed=2300|')?.speedKmh, 20);
     expect(parseDashTelem('PING'), isNull);
     expect(vehicleKmh(null), 0);
     expect(vehicleRpm(null), 0);
@@ -164,7 +166,8 @@ void main() {
 
   test('GPS speed fills the gauge when scooter telem is missing, like NConnect', () {
     expect(kmhFromFix(speedMps: 18 / 3.6, accuracyMeters: 8), 18);
-    expect(kmhFromFix(speedMps: 18 / 3.6, accuracyMeters: 80), 0);
+    expect(kmhFromFix(speedMps: 18 / 3.6, accuracyMeters: 80), 18);
+    expect(kmhFromFix(speedMps: 18 / 3.6, accuracyMeters: 250), 0);
     expect(kmhFromFix(speedMps: double.nan, accuracyMeters: 5), 0);
     expect(vehicleKmh(null), 0);
     expect(vehicleKmh(27), 27);

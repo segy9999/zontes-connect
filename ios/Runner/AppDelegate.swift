@@ -1,3 +1,4 @@
+import AVKit
 import Darwin
 import Flutter
 import Network
@@ -75,6 +76,9 @@ import UIKit
         result(nil)
       case "stop":
         CarbitH264Capture.shared.stop()
+        result(nil)
+      case "airplay":
+        DashRoute.presentAirPlay()
         result(nil)
       case "meter":
         let args = call.arguments as? [String: Any]
@@ -255,6 +259,24 @@ enum DashRoute {
     }.resume()
   }
 
+  /// قائمة AirPlay بتاعة النظام. الآيفون هو اللي بيوصّل بالشاشة، من غير ما نعيد بروتوكول الاقتران.
+  static func presentAirPlay() {
+    DispatchQueue.main.async {
+      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.flatMap(\.windows).first
+      guard let window else { return }
+      window.viewWithTag(7788)?.removeFromSuperview()
+      let picker = AVRoutePickerView(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
+      picker.tag = 7788
+      picker.prioritizesVideoDevices = true
+      picker.alpha = 0.02
+      window.addSubview(picker)
+      if let button = picker.subviews.compactMap({ $0 as? UIButton }).first {
+        button.sendActions(for: .touchUpInside)
+      }
+    }
+  }
+
   /// `TELEM` على UDP 7788 من عنوان الواي فاي نفسه، عشان الرد ميروحش على الـ 5G.
   static func telem(host: String, result: @escaping FlutterResult) {
     guard prefixes.contains(where: { host.hasPrefix($0) }) else {
@@ -289,7 +311,7 @@ enum DashRoute {
     dest.sin_family = sa_family_t(AF_INET)
     dest.sin_port = UInt16(7788).bigEndian
     guard host.withCString({ inet_pton(AF_INET, $0, &dest.sin_addr) }) == 1 else { return nil }
-    var wait = timeval(tv_sec: 0, tv_usec: 700_000)
+    var wait = timeval(tv_sec: 1, tv_usec: 200_000)
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
     func send(_ words: String) {
       let bytes = Array(words.utf8)
@@ -309,7 +331,7 @@ enum DashRoute {
         ?? String(bytes: buffer.prefix(count), encoding: .isoLatin1)
       guard let text else { return nil }
       let flat = text.replacingOccurrences(of: "\0", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-      if flat.contains("spd=") || flat.contains("rpm=") || flat.contains("NC_TELEM") || flat.contains("NC_THEME") || flat.contains("\"speed\"") || flat.contains("rotarySpeed") {
+      if flat.contains("spd=") || flat.contains("speed=") || flat.contains("rpm=") || flat.contains("rotarySpeed") || flat.contains("fb=") || flat.contains("rb=") || flat.contains("tpms=") || flat.contains("NC_TELEM") || flat.contains("NC_THEME") || flat.contains("{") {
         return flat
       }
       return nil

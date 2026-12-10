@@ -15,6 +15,13 @@ Future<bool> prepareCarbitCapture() async {
   }
 }
 
+Future<void> presentDashAirPlay() async {
+  if (!Platform.isIOS) return;
+  try {
+    await _channel.invokeMethod<void>('airplay');
+  } catch (_) {}
+}
+
 Future<void> startCarbitCapture(int width, int height) async {
   if (!Platform.isIOS) return;
   try {

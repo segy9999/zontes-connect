@@ -51,7 +51,8 @@ class ZontesLinkSession {
   var _dashCalled = false;
   var _syncClock = false;
   var _channel = '';
-  var _askTires = false;
+  var _askTires = true;
+  Timer? _tires;
   var _videoIndexed = false;
   var _videoIndex = 0;
   var _connecting = false;
@@ -167,6 +168,8 @@ class ZontesLinkSession {
     _retries = 0;
     _retry?.cancel();
     _retry = null;
+    _tires?.cancel();
+    _tires = null;
     _closed = true;
     _dashCalled = false;
     _syncClock = false;
@@ -278,6 +281,29 @@ class ZontesLinkSession {
     }
   }
 
+  /// `0x204b0` state 1. NConnect يكرر الطلب لأن الرد بيتأخر عن فتح القناة.
+  void _pumpTires(Socket socket) {
+    if (_closed || !_askTires) return;
+    void send() {
+      if (_closed) return;
+      try {
+        socket.add(carbitFrame(carbitTireAskCmd, utf8.encode(carbitTireAskJson)));
+      } catch (_) {}
+    }
+
+    send();
+    _tires?.cancel();
+    var left = 8;
+    _tires = Timer.periodic(const Duration(seconds: 3), (timer) {
+      if (_closed || !_askTires || left <= 0) {
+        timer.cancel();
+        return;
+      }
+      left -= 1;
+      send();
+    });
+  }
+
   Future<void> _serveControl(Socket socket) async {
     final reader = _FrameReader(socket);
     try {
@@ -293,9 +319,7 @@ class ZontesLinkSession {
           _ack(socket, frame.cmd);
           socket.add(carbitFrame(carbitMapJsonCmd, utf8.encode(carbitMapJson)));
           socket.add(carbitFrame(carbitMapAskCmd, const []));
-          if (_askTires) {
-            socket.add(carbitFrame(carbitTireAskCmd, utf8.encode(carbitTireAskJson)));
-          }
+          _pumpTires(socket);
           await socket.flush();
           _emit(LinkPhase.linked, 'قناة بيانات الشاشة اتفتحت');
         } else if (frame.cmd == 65552) {
@@ -303,8 +327,9 @@ class ZontesLinkSession {
           final name = carbitJsonField(frame.text, 'HUName') ?? '';
           _syncClock = carbitJsonField(frame.text, 'supportSyncCorrectTime') == 'true';
           _channel = carbitJsonField(frame.text, 'channel') ?? '';
-          final support = int.tryParse(carbitJsonField(frame.text, 'supportFunction') ?? '');
-          _askTires = support != null && (support & 65536) != 0;
+          // الشاشة أحيانًا ما تعلنش بت ضغط الإطارات، والعداد لسه فاضي. نطلب 0x204b0 برضه.
+          _askTires = true;
+          _pumpTires(socket);
           socket.add(carbitFrame(frame.cmd + 1, utf8.encode(_phone.intro(huid))));
           await socket.flush();
           _emit(LinkPhase.linked, name.isEmpty ? 'الشاشة عرّفت نفسها' : 'اتصلت شاشة $name');

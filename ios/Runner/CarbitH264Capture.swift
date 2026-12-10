@@ -32,6 +32,9 @@ final class CarbitH264Capture: NSObject {
   private let queueLimit = 3
   private var speedKmh = 0
   private var rpm = 0
+  private var gpsKmh = 0
+  private var dashKmhAt: Date?
+  private var dashRpmAt: Date?
   private var frontBar: Double?
   private var rearBar: Double?
   private var storedPath: String?
@@ -119,9 +122,23 @@ final class CarbitH264Capture: NSObject {
     let clamped = min(350, max(0, speedKmh))
     let turns = min(20000, max(0, rpm))
     lock.lock()
-    let readingChanged = clamped != self.speedKmh || turns != self.rpm
-    self.speedKmh = clamped
-    self.rpm = turns
+    let previousSpeed = self.speedKmh
+    let previousRpm = self.rpm
+    if clamped > 0 {
+      dashKmhAt = Date()
+      self.speedKmh = clamped
+    } else if gpsKmh > 0, dashKmhAt == nil || Date().timeIntervalSince(dashKmhAt!) > 2 {
+      self.speedKmh = gpsKmh
+    } else if dashKmhAt == nil || Date().timeIntervalSince(dashKmhAt!) > 2 {
+      self.speedKmh = 0
+    }
+    if turns > 0 {
+      dashRpmAt = Date()
+      self.rpm = turns
+    } else if dashRpmAt == nil || Date().timeIntervalSince(dashRpmAt!) > 3 {
+      self.rpm = 0
+    }
+    let readingChanged = self.speedKmh != previousSpeed || self.rpm != previousRpm
     self.frontBar = bar(frontBar)
     self.rearBar = bar(rearBar)
     let nextLayout = layout == "map" || layout == "gauge" ? layout : "split"
@@ -637,14 +654,22 @@ final class CarbitH264Capture: NSObject {
     let ink = CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 1)
     draw("\(speed)", at: CGPoint(x: box.minX + 14, y: box.midY + 8), size: canvas.height * 0.11, context: context, color: ink, center: false)
     draw("km/h", at: CGPoint(x: box.maxX - 62, y: box.midY + 10), size: canvas.height * 0.04, context: context, color: ink, center: false)
-    draw("\(rpm) rpm", at: CGPoint(x: box.minX + 14, y: box.midY - box.height * 0.22), size: canvas.height * 0.045, context: context, color: ink, center: false)
+    draw(rpmText(rpm), at: CGPoint(x: box.minX + 14, y: box.midY - box.height * 0.22), size: canvas.height * 0.045, context: context, color: ink, center: false)
     draw(tireLine(front: front, rear: rear), at: CGPoint(x: box.minX + 14, y: box.minY + 10), size: canvas.height * 0.04, context: context, color: ink, center: false)
   }
 
   private func drawRpm(in context: CGContext, gauge: CGRect, rpm: Int, accent: (CGFloat, CGFloat, CGFloat)) {
     let ink = CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 1)
     // تحت السرعة في نص الشاشة، زي NConnect.
-    draw("\(rpm) rpm", at: CGPoint(x: gauge.midX, y: gauge.midY - gauge.height * 0.06), size: gauge.height * 0.07, context: context, color: ink, center: true)
+    draw(rpmText(rpm), at: CGPoint(x: gauge.midX, y: gauge.midY - gauge.height * 0.06), size: gauge.height * 0.07, context: context, color: ink, center: true)
+  }
+
+  /// عداد السكوتر بيكتب 2.3 وعلى جنبه ×1000. 2300 لفة تترسم 2.3 ×1000 rpm.
+  private func rpmText(_ rpm: Int) -> String {
+    if rpm >= 1000 {
+      return String(format: "%.1f ×1000 rpm", Double(rpm) / 1000)
+    }
+    return "\(rpm) rpm"
   }
 
   private func drawTires(in context: CGContext, gauge: CGRect, front: Double?, rear: Double?, accent: (CGFloat, CGFloat, CGFloat)) {
@@ -919,13 +944,23 @@ extension CarbitH264Capture: CLLocationManagerDelegate {
   func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
     guard let loc = locations.last else { return }
     let accuracy = loc.horizontalAccuracy
-    if accuracy < 0 || accuracy > 80 { return }
+    let moveMap = accuracy >= 0 && accuracy <= 80
     lock.lock()
-    mapCenter = loc.coordinate
-    if loc.course >= 0 { course = loc.course }
+    if moveMap {
+      mapCenter = loc.coordinate
+      if loc.course >= 0 { course = loc.course }
+    }
+    if loc.speed >= 0 {
+      let kmh = Int((loc.speed * 3.6).rounded())
+      let shown = (kmh >= 2 && kmh <= 350) ? kmh : 0
+      gpsKmh = shown
+      let dashFresh = dashKmhAt.map { Date().timeIntervalSince($0) < 2 } ?? false
+      if !dashFresh { speedKmh = shown }
+    }
     let dest = destination
-    let coordinate = loc.coordinate
+    let coordinate = mapCenter
     lock.unlock()
+    if !moveMap { return }
     DispatchQueue.main.async { [weak self] in
       self?.syncMap(center: coordinate, destination: dest, forceRoute: false)
     }

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
+import 'package:zontes_connect/core/platform/carbit_capture.dart';
 import 'package:zontes_connect/core/protocol/zontes_link_session.dart';
 import 'package:zontes_connect/core/storage/credentials_store.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
@@ -207,8 +208,19 @@ class _CarPlayScreenState extends State<CarPlayScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                Text(lang.t('carplayTapPreview'), style: const TextStyle(color: ZcColors.sub, fontSize: 13)),
+                Text(lang.t('carplayDashNote'), style: const TextStyle(color: ZcColors.sub, fontSize: 13, height: 1.35)),
                 const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: () => unawaited(presentDashAirPlay()),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: ZcColors.red,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  icon: const Icon(Icons.airplay_rounded),
+                  label: Text(lang.t('carplayAirPlay'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     Expanded(
@@ -296,63 +308,26 @@ class _CarPlayPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final apps = const [
-      (Icons.phone_rounded, 'Phone'),
-      (Icons.music_note_rounded, 'Music'),
-      (Icons.map_rounded, 'Maps'),
-      (Icons.message_rounded, 'Messages'),
-      (Icons.podcasts_rounded, 'Podcasts'),
-      (Icons.menu_book_rounded, 'Books'),
-      (Icons.calendar_month_rounded, 'Calendar'),
-      (Icons.settings_rounded, 'Settings'),
-    ];
+    final lang = ZcLang.of(context);
     return Padding(
-      padding: const EdgeInsets.all(10),
-      child: Row(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 54,
-            decoration: BoxDecoration(
-              color: const Color(0xFF1A2230),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                Text(TimeOfDay.now().format(context), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-                const Icon(Icons.navigation_rounded, color: Colors.white70, size: 18),
-                const Icon(Icons.music_note_rounded, color: Colors.white70, size: 18),
-                const Icon(Icons.home_rounded, color: Colors.white, size: 20),
-              ],
-            ),
+          const Icon(Icons.speed_rounded, color: Colors.white, size: 36),
+          const SizedBox(height: 8),
+          Text(
+            ssid ?? lang.t('carplayReadyShort'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: GridView.count(
-              crossAxisCount: 4,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              physics: const NeverScrollableScrollPhysics(),
-              children: [
-                for (final app in apps)
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF243044),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(app.$1, color: Colors.white, size: 18),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(app.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 9)),
-                    ],
-                  ),
-              ],
-            ),
+          const SizedBox(height: 6),
+          Text(
+            lang.t('carplayDashNote'),
+            textAlign: TextAlign.center,
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.3),
           ),
         ],
       ),
