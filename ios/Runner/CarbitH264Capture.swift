@@ -687,6 +687,7 @@ final class CarbitH264Capture: NSObject {
       "calendar": "التقويم",
       "books": "الكتب",
       "settings": "الإعدادات",
+      "youtube": "يوتيوب",
     ]
     let title = titles[panel] ?? "CarPlay"
     draw(title, at: CGPoint(x: canvas.width * 0.5, y: canvas.height * 0.72), size: canvas.height * 0.09, context: context, color: ink, center: true)
