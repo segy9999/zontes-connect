@@ -1,5 +1,8 @@
+import AVKit
+import CoreLocation
 import Darwin
 import Flutter
+import MediaPlayer
 import Network
 import UIKit
 
@@ -76,6 +79,12 @@ import UIKit
       case "stop":
         CarbitH264Capture.shared.stop()
         result(nil)
+      case "airplay":
+        DashRoute.presentAirPlay()
+        result(nil)
+      case "music":
+        let name = (call.arguments as? [String: Any])?["command"] as? String ?? "state"
+        DashRoute.music(name, result: result)
       case "meter":
         let args = call.arguments as? [String: Any]
         let speed = (args?["speedKmh"] as? NSNumber)?.intValue ?? 0
@@ -107,7 +116,11 @@ import UIKit
           layout: layout,
           theme: theme,
           accent: accent,
-          fill: fill
+          fill: fill,
+          panel: args?["panel"] as? String ?? "home",
+          detail: args?["detail"] as? String ?? "",
+          route: DashRoute.parseRoute(args?["route"]),
+          banner: args?["banner"] as? String ?? ""
         )
         result(nil)
       case "searchPlaces":
@@ -124,6 +137,18 @@ import UIKit
 
 /// بوابة واجهة الواي فاي en0 من جدول التوجيه، مش تخمين عنوان.
 enum DashRoute {
+  static func parseRoute(_ raw: Any?) -> [CLLocationCoordinate2D] {
+    guard let numbers = raw as? [NSNumber], numbers.count >= 4, numbers.count % 2 == 0 else { return [] }
+    var coords: [CLLocationCoordinate2D] = []
+    coords.reserveCapacity(numbers.count / 2)
+    var index = 0
+    while index < numbers.count {
+      coords.append(CLLocationCoordinate2D(latitude: numbers[index].doubleValue, longitude: numbers[index + 1].doubleValue))
+      index += 2
+    }
+    return coords
+  }
+
   fileprivate static let prefixes = [
     "192.168.3.", "192.168.2.", "192.168.49.", "192.168.43.",
     "192.168.10.", "192.168.4.", "192.72.1.",
@@ -255,6 +280,59 @@ enum DashRoute {
     }.resume()
   }
 
+  /// تشغيل وإيقاف وتتبع أغنية مكتبة الموسيقى. دي مش جلسة CarPlay بتاعة أبل، دي مشغّل الآيفون نفسه.
+  static func music(_ command: String, result: @escaping FlutterResult) {
+    MPMediaLibrary.requestAuthorization { status in
+      DispatchQueue.main.async {
+        let player = MPMusicPlayerController.systemMusicPlayer
+        guard status == .authorized else {
+          result(["title": "", "artist": "", "playing": false, "allowed": false])
+          return
+        }
+        switch command {
+        case "play":
+          if player.nowPlayingItem == nil, let items = MPMediaQuery.songs().items, !items.isEmpty {
+            player.setQueue(with: MPMediaItemCollection(items: items))
+          }
+          player.play()
+        case "pause":
+          player.pause()
+        case "next":
+          player.skipToNextItem()
+        case "previous":
+          player.skipToPreviousItem()
+        default:
+          break
+        }
+        let item = player.nowPlayingItem
+        result([
+          "title": item?.title ?? "",
+          "artist": item?.artist ?? "",
+          "playing": player.playbackState == .playing,
+          "allowed": true,
+        ])
+      }
+    }
+  }
+
+  /// قائمة AirPlay بتاعة النظام. الآيفون هو اللي بيوصّل بالشاشة، من غير ما نعيد بروتوكول الاقتران.
+  static func presentAirPlay() {
+    DispatchQueue.main.async {
+      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.flatMap(\.windows).first
+      guard let window else { return }
+      window.viewWithTag(7788)?.removeFromSuperview()
+      let picker = AVRoutePickerView(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
+      picker.tag = 7788
+      picker.prioritizesVideoDevices = true
+      picker.alpha = 0.02
+      window.addSubview(picker)
+      if let button = picker.subviews.compactMap({ $0 as? UIButton }).first {
+        button.sendActions(for: .touchUpInside)
+      }
+    }
+  }
+
   /// `TELEM` على UDP 7788 من عنوان الواي فاي نفسه، عشان الرد ميروحش على الـ 5G.
   static func telem(host: String, result: @escaping FlutterResult) {
     guard prefixes.contains(where: { host.hasPrefix($0) }) else {
@@ -289,7 +367,7 @@ enum DashRoute {
     dest.sin_family = sa_family_t(AF_INET)
     dest.sin_port = UInt16(7788).bigEndian
     guard host.withCString({ inet_pton(AF_INET, $0, &dest.sin_addr) }) == 1 else { return nil }
-    var wait = timeval(tv_sec: 0, tv_usec: 700_000)
+    var wait = timeval(tv_sec: 1, tv_usec: 200_000)
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
     func send(_ words: String) {
       let bytes = Array(words.utf8)
@@ -309,7 +387,7 @@ enum DashRoute {
         ?? String(bytes: buffer.prefix(count), encoding: .isoLatin1)
       guard let text else { return nil }
       let flat = text.replacingOccurrences(of: "\0", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-      if flat.contains("spd=") || flat.contains("rpm=") || flat.contains("NC_TELEM") || flat.contains("NC_THEME") || flat.contains("\"speed\"") || flat.contains("rotarySpeed") {
+      if flat.contains("spd=") || flat.contains("speed=") || flat.contains("rpm=") || flat.contains("rotarySpeed") || flat.contains("fb=") || flat.contains("rb=") || flat.contains("tpms=") || flat.contains("NC_TELEM") || flat.contains("NC_THEME") || flat.contains("{") {
         return flat
       }
       return nil

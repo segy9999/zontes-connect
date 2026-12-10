@@ -7,13 +7,17 @@ import 'package:zontes_connect/core/protocol/bike_control_client.dart';
 import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/features/carplay/carplay_screen.dart';
+import 'package:zontes_connect/features/ride/ride_pulse.dart';
 import 'package:zontes_connect/features/dvr/dvr_screen.dart';
+import 'package:zontes_connect/features/map/google_dest_screen.dart';
 import 'package:zontes_connect/features/status/status_screen.dart';
 import 'package:zontes_connect/features/youtube/youtube_split_screen.dart';
 import 'package:zontes_connect/features/dashboard/dashboard_screen.dart';
 import 'package:zontes_connect/features/dashboard/dash_preview.dart';
 import 'package:zontes_connect/features/home/power_button.dart';
 import 'package:zontes_connect/core/platform/ride_place.dart';
+import 'package:zontes_connect/core/storage/credentials_store.dart';
+import 'package:zontes_connect/features/ride/ride_connect_screen.dart';
 import 'package:zontes_connect/services/scooter_remote.dart';
 
 String _dashName(DashStyle style) {
@@ -63,28 +67,67 @@ class HomeScreen extends StatelessWidget {
               _Note(text: '${lang.t('hotLine')} · ${remote.leaveHint?.temp}°', color: ZcColors.gold),
             ],
             const SizedBox(height: 12),
+            RidePulse(
+              onOpen: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => RideConnectScreen(store: CredentialsStore())),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
             _Hero(),
             Center(
               child: PowerButton(
                 power: remote.power,
                 enabled: remote.canStart,
                 onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
                   if (!remote.canStart) {
                     await remote.connectScooter();
                     if (!context.mounted || !remote.canStart) {
-                      if (context.mounted && remote.lastError != null) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t(remote.lastError!))));
-                      }
+                      messenger.showSnackBar(SnackBar(content: Text(lang.t(remote.lastError ?? 'noReply'))));
                       return;
                     }
                   }
+                  if (remote.power == ScooterPower.starting || remote.power == ScooterPower.stopping) {
+                    return;
+                  }
+                  final turningOn = remote.power == ScooterPower.off;
                   await remote.togglePower();
-                  if (!context.mounted || remote.lastError == null) return;
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t(remote.lastError!))));
+                  if (!context.mounted) {
+                    return;
+                  }
+                  if (remote.lastError != null) {
+                    messenger.showSnackBar(SnackBar(content: Text(lang.t(remote.lastError!))));
+                    return;
+                  }
+                  final on = remote.power == ScooterPower.running;
+                  if (turningOn != on) {
+                    return;
+                  }
+                  final mark = on ? ZcColors.ok : ZcColors.red;
+                  messenger.showSnackBar(
+                    SnackBar(
+                      backgroundColor: mark,
+                      duration: const Duration(seconds: 3),
+                      content: Row(
+                        children: [
+                          Icon(on ? Icons.check_circle_rounded : Icons.power_settings_new_rounded, color: Colors.black),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              lang.t(on ? 'powerOnDone' : 'powerOffDone'),
+                              style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
                 },
               ),
             ),
-            Center(child: StatusPill(power: remote.power, linked: remote.canStart)),
+            StatusPill(power: remote.power, linked: remote.canStart, connecting: remote.link == LinkState.connecting),
             const SizedBox(height: 16),
             Row(
               children: [
@@ -153,9 +196,17 @@ class HomeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             _CarPlayCard(
-              title: lang.t('carplay'),
-              subtitle: lang.t('dashWifi'),
+              title: lang.t('carplayOnPhone'),
+              subtitle: lang.t('carplayHomeSub'),
+              icon: Icons.directions_car_filled_rounded,
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CarPlayScreen())),
+            ),
+            const SizedBox(height: 12),
+            _CarPlayCard(
+              title: lang.t('gmapTitle'),
+              subtitle: lang.t('gmapOpen'),
+              icon: Icons.map_rounded,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GoogleDestScreen())),
             ),
             const SizedBox(height: 12),
             _CarPlayCard(

@@ -51,10 +51,15 @@ class ZontesLinkSession {
   var _dashCalled = false;
   var _syncClock = false;
   var _channel = '';
-  var _askTires = false;
+  var _askTires = true;
+  Timer? _tires;
   var _videoIndexed = false;
   var _videoIndex = 0;
   var _connecting = false;
+  var _userStopped = false;
+  var _retries = 0;
+  Timer? _retry;
+  ZontesDashWifiCredentials? _creds;
   LinkStep? lastStep;
 
   Stream<LinkStep> get steps => _steps.stream;
@@ -69,6 +74,9 @@ class ZontesLinkSession {
 
   Future<void> connect(ZontesDashWifiCredentials creds) async {
     if (_connecting || linked) return;
+    _userStopped = false;
+    _creds = creds;
+    _retry?.cancel();
     _connecting = true;
     _closed = false;
     try {
@@ -77,7 +85,25 @@ class ZontesLinkSession {
       _connecting = false;
       final step = lastStep;
       if (step != null && !_steps.isClosed) _steps.add(step);
+      if (linked) {
+        _retries = 0;
+      } else if (!_userStopped && !_closed) {
+        _armRetry();
+      }
     }
+  }
+
+  /// لو الشاشة لسه ما ردتش، نعيد النداء لوحدنا. الإلغاء اليدوي يوقف المحاولات.
+  void _armRetry() {
+    final creds = _creds;
+    if (creds == null || _userStopped || linked || _retries >= 4) return;
+    _retry?.cancel();
+    final wait = Duration(seconds: 8 + _retries * 6);
+    _retries++;
+    _retry = Timer(wait, () {
+      if (_userStopped || linked || _connecting) return;
+      unawaited(connect(creds));
+    });
   }
 
   Future<void> _connect(ZontesDashWifiCredentials creds) async {
@@ -138,6 +164,12 @@ class ZontesLinkSession {
   }
 
   Future<void> close() async {
+    _userStopped = true;
+    _retries = 0;
+    _retry?.cancel();
+    _retry = null;
+    _tires?.cancel();
+    _tires = null;
     _closed = true;
     _dashCalled = false;
     _syncClock = false;
@@ -249,6 +281,29 @@ class ZontesLinkSession {
     }
   }
 
+  /// `0x204b0` state 1. NConnect يكرر الطلب لأن الرد بيتأخر عن فتح القناة.
+  void _pumpTires(Socket socket) {
+    if (_closed || !_askTires) return;
+    void send() {
+      if (_closed) return;
+      try {
+        socket.add(carbitFrame(carbitTireAskCmd, utf8.encode(carbitTireAskJson)));
+      } catch (_) {}
+    }
+
+    send();
+    _tires?.cancel();
+    var left = 8;
+    _tires = Timer.periodic(const Duration(seconds: 3), (timer) {
+      if (_closed || !_askTires || left <= 0) {
+        timer.cancel();
+        return;
+      }
+      left -= 1;
+      send();
+    });
+  }
+
   Future<void> _serveControl(Socket socket) async {
     final reader = _FrameReader(socket);
     try {
@@ -264,9 +319,7 @@ class ZontesLinkSession {
           _ack(socket, frame.cmd);
           socket.add(carbitFrame(carbitMapJsonCmd, utf8.encode(carbitMapJson)));
           socket.add(carbitFrame(carbitMapAskCmd, const []));
-          if (_askTires) {
-            socket.add(carbitFrame(carbitTireAskCmd, utf8.encode(carbitTireAskJson)));
-          }
+          _pumpTires(socket);
           await socket.flush();
           _emit(LinkPhase.linked, 'قناة بيانات الشاشة اتفتحت');
         } else if (frame.cmd == 65552) {
@@ -274,8 +327,9 @@ class ZontesLinkSession {
           final name = carbitJsonField(frame.text, 'HUName') ?? '';
           _syncClock = carbitJsonField(frame.text, 'supportSyncCorrectTime') == 'true';
           _channel = carbitJsonField(frame.text, 'channel') ?? '';
-          final support = int.tryParse(carbitJsonField(frame.text, 'supportFunction') ?? '');
-          _askTires = support != null && (support & 65536) != 0;
+          // الشاشة أحيانًا ما تعلنش بت ضغط الإطارات، والعداد لسه فاضي. نطلب 0x204b0 برضه.
+          _askTires = true;
+          _pumpTires(socket);
           socket.add(carbitFrame(frame.cmd + 1, utf8.encode(_phone.intro(huid))));
           await socket.flush();
           _emit(LinkPhase.linked, name.isEmpty ? 'الشاشة عرّفت نفسها' : 'اتصلت شاشة $name');

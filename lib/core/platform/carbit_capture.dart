@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
-/// على iOS: عداد وسرعة GPS وخرائط أبل، متشفّرة H.264. مش تسجيل الشاشة ومش خرائط جوجل.
+/// على iOS: عداد وسرعة السكوتر/GPS وخريطة شوارع للشاشة، متشفّرة H.264. الوجهة بتيجي من خرائط Google على الموبايل.
 const _channel = MethodChannel('zontes_connect/capture');
 
 Future<bool> prepareCarbitCapture() async {
@@ -13,6 +13,13 @@ Future<bool> prepareCarbitCapture() async {
   } catch (_) {
     return false;
   }
+}
+
+Future<void> presentDashAirPlay() async {
+  if (!Platform.isIOS) return;
+  try {
+    await _channel.invokeMethod<void>('airplay');
+  } catch (_) {}
 }
 
 Future<void> startCarbitCapture(int width, int height) async {
@@ -46,7 +53,7 @@ Future<void> stopCarbitCapture() async {
   } catch (_) {}
 }
 
-/// سرعة ولفات وضغط كاوتش من باكتة السكوتر، وصورة العداد، ووجهة خرائط أبل.
+/// سرعة ولفات وضغط كاوتش من باكتة السكوتر، وصورة العداد، ووجهة من خرائط Google.
 Future<void> setCarbitMeter({
   required int speedKmh,
   int rpm = 0,
@@ -62,9 +69,13 @@ Future<void> setCarbitMeter({
   String theme = 'vice',
   int accent = 0xFF4FA3,
   int fill = 0x1A0A14,
+  String panel = 'home',
+  String detail = '',
+  List<double> route = const [],
+  String banner = '',
 }) async {
   if (!Platform.isIOS) return;
-  final mode = layout == 'map' || layout == 'gauge' ? layout : 'split';
+  final mode = layout == 'map' || layout == 'gauge' || layout == 'carplay' ? layout : 'split';
   try {
     await _channel.invokeMethod<void>('meter', {
       'speedKmh': speedKmh,
@@ -81,8 +92,39 @@ Future<void> setCarbitMeter({
       'theme': theme,
       'accent': accent,
       'fill': fill,
+      'panel': panel,
+      'detail': detail,
+      'route': route,
+      'banner': banner,
     });
   } catch (_) {}
+}
+
+class NowPlaying {
+  const NowPlaying({required this.title, required this.artist, required this.playing, required this.allowed});
+
+  final String title;
+  final String artist;
+  final bool playing;
+  final bool allowed;
+
+  static const empty = NowPlaying(title: '', artist: '', playing: false, allowed: true);
+}
+
+Future<NowPlaying> carPlayMusic(String command) async {
+  if (!Platform.isIOS) return NowPlaying.empty;
+  try {
+    final raw = await _channel.invokeMethod<Object?>('music', {'command': command});
+    if (raw is! Map) return NowPlaying.empty;
+    return NowPlaying(
+      title: raw['title'] as String? ?? '',
+      artist: raw['artist'] as String? ?? '',
+      playing: raw['playing'] == true,
+      allowed: raw['allowed'] != false,
+    );
+  } catch (_) {
+    return NowPlaying.empty;
+  }
 }
 
 class DashPlace {

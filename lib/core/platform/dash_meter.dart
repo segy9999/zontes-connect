@@ -7,6 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zontes_connect/core/maps/map_follow.dart';
+import 'package:zontes_connect/core/maps/nav_cue.dart';
+import 'package:zontes_connect/core/maps/saved_places.dart';
+import 'package:zontes_connect/core/maps/valhalla_route.dart';
 import 'package:zontes_connect/core/platform/carbit_capture.dart';
 import 'package:zontes_connect/core/platform/dash_face.dart';
 import 'package:zontes_connect/core/platform/dash_lan.dart';
@@ -19,6 +23,8 @@ const dashStyleKey = 'zc_remote_dash';
 const dashDestLatKey = 'zc_dest_lat';
 const dashDestLngKey = 'zc_dest_lng';
 const dashDestNameKey = 'zc_dest_name';
+const dashRoutePtsKey = 'zc_route_pts';
+const dashRouteStepsKey = 'zc_route_steps';
 
 int _speedKmh = 0;
 int _rpm = 0;
@@ -34,11 +40,16 @@ double? _sentLng;
 double? _destLat;
 double? _destLng;
 String? _destName;
+List<RoutePoint> _routePoints = const [];
+List<RouteStep> _routeSteps = const [];
 String _layout = 'split';
+String? _carplayPanel;
+String _carplayDetail = '';
 StreamSubscription<Position>? _speedSub;
 Timer? _telemTimer;
 var _telemBusy = false;
 var _meterEpoch = 0;
+DateTime? _telemAt;
 
 /// `map` خريطة لوحدها، `gauge` عداد لوحده، وغير كده الاتنين في إطار الشاشة.
 String dashLayoutName(String? raw) {
@@ -85,6 +96,20 @@ Future<String> loadDashLayout() async {
   return dashLayoutName(saved);
 }
 
+/// صفحة CarPlay المفتوحة تتبعت للشاشة بدل العداد لحد ما المستخدم يخرج منها.
+void showCarPlayOnDash(String panel, String detail) {
+  _carplayPanel = panel;
+  _carplayDetail = detail;
+  unawaited(_pushMeter());
+}
+
+void clearCarPlayOnDash() {
+  if (_carplayPanel == null && _carplayDetail.isEmpty) return;
+  _carplayPanel = null;
+  _carplayDetail = '';
+  unawaited(_pushMeter());
+}
+
 Future<void> setDashLayout(String layout) async {
   _layout = dashLayoutName(layout);
   await (await SharedPreferences.getInstance()).setString(dashLayoutKey, _layout);
@@ -117,6 +142,9 @@ Future<void> setDashDestination(DashDestination? destination) async {
     await prefs.remove(dashDestLatKey);
     await prefs.remove(dashDestLngKey);
     await prefs.remove(dashDestNameKey);
+    await setDashRouteLine(null);
+    await setDashRoutePoints(const []);
+    await setDashRouteSteps(const []);
   } else {
     _destLat = destination.latitude;
     _destLng = destination.longitude;
@@ -124,8 +152,87 @@ Future<void> setDashDestination(DashDestination? destination) async {
     await prefs.setDouble(dashDestLatKey, destination.latitude);
     await prefs.setDouble(dashDestLngKey, destination.longitude);
     await prefs.setString(dashDestNameKey, destination.name);
+    final route = await loadDashRouteLine() ?? '';
+    await rememberPlace(SavedPlace(name: destination.name, latitude: destination.latitude, longitude: destination.longitude, route: route));
   }
   await _pushMeter();
+}
+
+/// خط الدراجة من Valhalla. الخريطة ترسمه بدل توجيه السيارة بتاع Apple.
+Future<void> setDashRoutePoints(List<RoutePoint> points) async {
+  _routePoints = points;
+  final prefs = await SharedPreferences.getInstance();
+  if (points.isEmpty) {
+    await prefs.remove(dashRoutePtsKey);
+    return;
+  }
+  await prefs.setString(
+    dashRoutePtsKey,
+    points.map((point) => '${point.latitude.toStringAsFixed(5)},${point.longitude.toStringAsFixed(5)}').join(';'),
+  );
+}
+
+Future<void> _loadRoutePoints() async {
+  final raw = (await SharedPreferences.getInstance()).getString(dashRoutePtsKey);
+  if (raw == null || raw.isEmpty) {
+    _routePoints = const [];
+    return;
+  }
+  final points = <RoutePoint>[];
+  for (final pair in raw.split(';')) {
+    final bits = pair.split(',');
+    if (bits.length != 2) continue;
+    final lat = double.tryParse(bits[0]);
+    final lng = double.tryParse(bits[1]);
+    if (lat == null || lng == null) continue;
+    points.add(RoutePoint(lat, lng));
+  }
+  _routePoints = points;
+}
+
+Future<void> _loadRouteSteps() async {
+  final raw = (await SharedPreferences.getInstance()).getString(dashRouteStepsKey);
+  if (raw == null || raw.isEmpty) {
+    _routeSteps = const [];
+    return;
+  }
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) {
+      _routeSteps = const [];
+      return;
+    }
+    final steps = <RouteStep>[];
+    for (final item in decoded) {
+      if (item is! Map) continue;
+      final text = item['t']?.toString() ?? '';
+      if (text.isEmpty) continue;
+      steps.add(RouteStep(
+        instruction: text,
+        meters: (item['m'] as num?)?.toDouble() ?? 0,
+        begin: (item['b'] as num?)?.toInt() ?? 0,
+        end: (item['e'] as num?)?.toInt() ?? 0,
+      ));
+    }
+    _routeSteps = steps;
+  } catch (_) {
+    _routeSteps = const [];
+  }
+}
+
+Future<void> setDashRouteSteps(List<RouteStep> steps) async {
+  _routeSteps = steps;
+  final prefs = await SharedPreferences.getInstance();
+  if (steps.isEmpty) {
+    await prefs.remove(dashRouteStepsKey);
+    return;
+  }
+  await prefs.setString(
+    dashRouteStepsKey,
+    jsonEncode([
+      for (final step in steps) {'t': step.instruction, 'm': step.meters, 'b': step.begin, 'e': step.end},
+    ]),
+  );
 }
 
 /// يبعت الصورة المحفوظة فورًا، ثم يتابع GPS من غير ما يتعطّل رد الفيديو.
@@ -136,6 +243,8 @@ Future<void> startDashMeter() async {
   try {
     _style = dashFaceFor((await SharedPreferences.getInstance()).getString(dashStyleKey)).id;
   } catch (_) {}
+  await _loadRoutePoints();
+  await _loadRouteSteps();
   final savedDest = await loadDashDestination();
   if (savedDest != null) {
     _destLat = savedDest.latitude;
@@ -188,19 +297,18 @@ void ingestCarbitFrame(int cmd, List<int> body) {
 
 Future<void> _applyTelem(DashTelem packet) async {
   var changed = false;
-  if (packet.speedKmh != null) {
-    final speed = vehicleKmh(packet.speedKmh);
-    if (speed != _speedKmh) {
-      _speedKmh = speed;
-      changed = true;
-    }
+  final speed = packet.speedKmh == null ? null : vehicleKmh(packet.speedKmh);
+  final rpm = packet.rpm == null ? null : vehicleRpm(packet.rpm);
+  final live = (speed != null && speed > 0) || (rpm != null && rpm > 0) || packet.frontBar != null || packet.rearBar != null;
+  if (live) _telemAt = DateTime.now();
+  // صفر من باكتة فاضية ما يمسحش سرعة الـ GPS. العداد التحتاني لسه بيقرأ والباكتة لسه ما جابتش الرقم.
+  if (speed != null && speed > 0 && speed != _speedKmh) {
+    _speedKmh = speed;
+    changed = true;
   }
-  if (packet.rpm != null) {
-    final rpm = vehicleRpm(packet.rpm);
-    if (rpm != _rpm) {
-      _rpm = rpm;
-      changed = true;
-    }
+  if (rpm != null && rpm > 0 && rpm != _rpm) {
+    _rpm = rpm;
+    changed = true;
   }
   final front = tireBar(packet.frontBar);
   final rear = tireBar(packet.rearBar);
@@ -215,9 +323,19 @@ Future<void> _applyTelem(DashTelem packet) async {
   if (changed) await _pushMeter();
 }
 
+bool _telemFresh() {
+  final at = _telemAt;
+  if (at == null) return false;
+  return DateTime.now().difference(at) < const Duration(seconds: 3);
+}
+
 Future<void> _watchSpeed(int epoch) async {
   try {
-    final permission = await Geolocator.checkPermission();
+    var permission = await Geolocator.checkPermission();
+    if (epoch != _meterEpoch) return;
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
     if (epoch != _meterEpoch) return;
     if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) return;
     if (!await Geolocator.isLocationServiceEnabled()) return;
@@ -238,8 +356,17 @@ Future<void> _watchSpeed(int epoch) async {
     ).listen((pos) {
       if (epoch != _meterEpoch) return;
       final moved = _shifted(pos);
-      if (!moved && _lat != null) return;
-      _remember(pos, force: moved);
+      var changed = moved || _lat == null;
+      _remember(pos, force: moved || _lat == null);
+      // زي NConnect: لو السكوتر مبعتش سرعة، نعرض سرعة GPS بدل ما العداد يفضل صفر.
+      if (!_telemFresh()) {
+        final gps = kmhFromPosition(pos);
+        if (gps != _speedKmh) {
+          _speedKmh = gps;
+          changed = true;
+        }
+      }
+      if (!changed) return;
       unawaited(_pushMeter());
     }, onError: (Object _) {});
     if (epoch != _meterEpoch) {
@@ -304,6 +431,12 @@ Future<String?> _resolveEncoderImage() async {
 Future<void> _pushMeter({bool reloadImage = false}) async {
   if (reloadImage) _encoderImage = await _resolveEncoderImage();
   final face = dashFaceFor(_style);
+  final panel = _carplayPanel;
+  final layout = panel == null
+      ? _layout
+      : panel == 'maps'
+          ? 'map'
+          : 'carplay';
   await setCarbitMeter(
     speedKmh: _speedKmh,
     rpm: _rpm,
@@ -315,9 +448,13 @@ Future<void> _pushMeter({bool reloadImage = false}) async {
     destinationLat: _destLat,
     destinationLng: _destLng,
     destinationName: _destName,
-    layout: _layout,
+    layout: layout,
     theme: face.id,
     accent: face.accent,
     fill: face.fill,
+    panel: panel ?? 'home',
+    detail: _carplayDetail,
+    route: packRoute(_routePoints),
+    banner: navBanner(points: _routePoints, steps: _routeSteps, latitude: _lat, longitude: _lng),
   );
 }

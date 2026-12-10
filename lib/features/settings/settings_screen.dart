@@ -50,14 +50,14 @@ class SettingsScreen extends StatelessWidget {
               onTap: remote.connectScooter,
             ),
             _Tile(
-              icon: Icons.phone_iphone_rounded,
-              title: lang.t('carplay'),
-              subtitle: lang.t('dashWifi'),
+              icon: Icons.directions_car_filled_rounded,
+              title: lang.t('carplayOnPhone'),
+              subtitle: lang.t('carplayHomeSub'),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CarPlayScreen())),
             ),
             _Tile(
               icon: Icons.wifi_rounded,
-              title: lang.t('menuConnect'),
+              title: lang.t('dashTitle'),
               subtitle: lang.t('dashWifi'),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RideConnectScreen(store: CredentialsStore()))),
             ),

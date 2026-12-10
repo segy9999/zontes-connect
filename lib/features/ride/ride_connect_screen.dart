@@ -5,8 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:zontes_connect/core/platform/carbit_capture.dart';
+import 'package:zontes_connect/core/maps/saved_places.dart';
 import 'package:zontes_connect/core/platform/dash_meter.dart';
+import 'package:zontes_connect/features/ride/ride_pulse.dart';
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
 import 'package:zontes_connect/core/protocol/zontes_identity.dart';
 import 'package:zontes_connect/core/protocol/zontes_link_session.dart';
@@ -15,6 +16,7 @@ import 'package:zontes_connect/core/storage/credentials_store.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
+import 'package:zontes_connect/features/map/google_dest_screen.dart';
 import 'package:zontes_connect/features/scan/qr_scan_screen.dart';
 import 'package:zontes_connect/services/scooter_remote.dart';
 
@@ -41,6 +43,7 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
   var _layout = 'split';
   String? _ssid;
   String? _destination;
+  String? _route;
 
   @override
   void initState() {
@@ -58,7 +61,13 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
 
   Future<void> _loadDestination() async {
     final saved = await loadDashDestination();
-    if (mounted) setState(() => _destination = saved?.name);
+    final route = await loadDashRouteLine();
+    if (mounted) {
+      setState(() {
+        _destination = saved?.name;
+        _route = route;
+      });
+    }
   }
 
   Future<void> _loadLayout() async {
@@ -69,62 +78,30 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
   Future<void> _setLayout(String layout) async {
     setState(() => _layout = layout);
     await setDashLayout(layout);
+    // زي NConnect: اختيار الخريطة بيفتح Google Maps على الموبايل عشان تحدد الوجهة وتتظبط على الشاشة.
+    if (layout == 'map' && mounted) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const GoogleDestScreen(switchToMapLayout: true)),
+      );
+      await _loadDestination();
+    }
   }
 
   Future<void> _clearDestination() async {
     await setDashDestination(null);
-    if (mounted) setState(() => _destination = null);
+    if (mounted) {
+      setState(() {
+        _destination = null;
+        _route = null;
+      });
+    }
   }
 
   Future<void> _pickDestination() async {
-    final lang = ZcLang.of(context);
-    final query = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(lang.t('destPick')),
-        content: TextField(
-          controller: query,
-          autofocus: true,
-          decoration: InputDecoration(hintText: lang.t('destSearch')),
-          onSubmitted: (value) => Navigator.pop(context, value),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(lang.t('destClear'))),
-          FilledButton(onPressed: () => Navigator.pop(context, query.text), child: Text(lang.t('destGo'))),
-        ],
-      ),
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const GoogleDestScreen(switchToMapLayout: false)),
     );
-    query.dispose();
-    final trimmed = name?.trim() ?? '';
-    if (trimmed.isEmpty || !mounted) return;
-    final places = await searchDashPlaces(trimmed);
-    if (!mounted) return;
-    if (places.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t('destEmpty'))));
-      return;
-    }
-    final picked = places.length == 1
-        ? places.first
-        : await showModalBottomSheet<DashPlace>(
-            context: context,
-            builder: (context) => SafeArea(
-              child: ListView(
-                children: [
-                  for (final place in places)
-                    ListTile(
-                      title: Text(place.name),
-                      onTap: () => Navigator.pop(context, place),
-                    ),
-                ],
-              ),
-            ),
-          );
-    if (picked == null || !mounted) return;
-    await setDashDestination(DashDestination(picked.name, picked.latitude, picked.longitude));
-    if (!mounted) return;
-    setState(() => _destination = picked.name);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t('destSet'))));
+    await _loadDestination();
   }
 
   Future<void> _loadSaved() async {
@@ -227,6 +204,8 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const RidePulse(),
+            const SizedBox(height: 12),
             ZcPhotoBanner(
               asset: ZcPhotos.qr,
               title: lang.t('dashLink'),
@@ -298,6 +277,11 @@ class _RideConnectScreenState extends State<RideConnectScreen> {
               icon: const Icon(Icons.place_outlined),
               label: Text(_destination == null ? lang.t('destPick') : _destination!),
             ),
+            if (_route != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(_route!, style: const TextStyle(color: ZcColors.cyan, fontWeight: FontWeight.w700)),
+              ),
             if (_destination != null)
               TextButton(onPressed: _clearDestination, child: Text(lang.t('destClear'))),
             const SizedBox(height: 8),

@@ -298,6 +298,12 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
         link = _bike.isConnected ? LinkState.connected : LinkState.error;
         notifyListeners();
         return;
+      } catch (_) {
+        if (token != _token) return;
+        power = ScooterPower.off;
+        lastError = 'noReply';
+        notifyListeners();
+        return;
       }
       if (token != _token) return;
       power = ScooterPower.running;
@@ -316,6 +322,12 @@ class ScooterRemote extends ChangeNotifier with WidgetsBindingObserver {
       if (token != _token) return;
       power = ScooterPower.running;
       lastError = error.code;
+      notifyListeners();
+      return;
+    } catch (_) {
+      if (token != _token) return;
+      power = ScooterPower.running;
+      lastError = 'noReply';
       notifyListeners();
       return;
     }

@@ -1,7 +1,9 @@
 # NConnect 0.14.3 — Zontes (368E / E368)
 
-مصدر واحد: **`NConnect-0.14.3.apk`**  
+مصدر Android: **`NConnect-0.14.3.apk`**  
 الحزمة: **`vn.tftlink`** · واجهة **Jetpack Compose** · خرائط **MapLibre/Mapbox** native.
+
+لـ **iOS 0.15.0 IPA** (Swift types، CarbitWire، YunmoH264، CarPlayLink، HybridGpuMap): انظر [`NCONNECT_IOS_0.15_RE.md`](./NCONNECT_IOS_0.15_RE.md) و`docs/nconnect_re/`.
 
 ---
 

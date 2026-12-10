@@ -32,6 +32,9 @@ final class CarbitH264Capture: NSObject {
   private let queueLimit = 3
   private var speedKmh = 0
   private var rpm = 0
+  private var gpsKmh = 0
+  private var dashKmhAt: Date?
+  private var dashRpmAt: Date?
   private var frontBar: Double?
   private var rearBar: Double?
   private var storedPath: String?
@@ -40,17 +43,22 @@ final class CarbitH264Capture: NSObject {
   private var fillRGB = (CGFloat(0.10), CGFloat(0.04), CGFloat(0.08))
   private var background: CGImage?
   private var projection = "split"
+  private var carplayPanel = "home"
+  private var carplayDetail = ""
+  private var navBanner = ""
   private var mapCenter: CLLocationCoordinate2D?
   private var course: CLLocationDirection = -1
   private var mapImage: CGImage?
   private var destination: CLLocationCoordinate2D?
   private var destinationName = ""
   private var mapView: MKMapView?
-  private var mapHost: UIWindow?
   private var mapTimer: DispatchSourceTimer?
   private var directions: MKDirections?
   private var routeAnchor: CLLocationCoordinate2D?
   private var routeCoords: [CLLocationCoordinate2D] = []
+  private var phoneRoute = false
+  private var puckX: CGFloat = 0.5
+  private var puckY: CGFloat = 0.72
   private var snapshotter: MKMapSnapshotter?
   private let locationManager = CLLocationManager()
   private var locating = false
@@ -114,19 +122,45 @@ final class CarbitH264Capture: NSObject {
     layout: String = "split",
     theme: String = "vice",
     accent: Int = 0xFF4FA3,
-    fill: Int = 0x1A0A14
+    fill: Int = 0x1A0A14,
+    panel: String = "home",
+    detail: String = "",
+    route: [CLLocationCoordinate2D] = [],
+    banner: String = ""
   ) {
     let clamped = min(350, max(0, speedKmh))
     let turns = min(20000, max(0, rpm))
     lock.lock()
-    let readingChanged = clamped != self.speedKmh || turns != self.rpm
-    self.speedKmh = clamped
-    self.rpm = turns
+    let previousSpeed = self.speedKmh
+    let previousRpm = self.rpm
+    if clamped > 0 {
+      dashKmhAt = Date()
+      self.speedKmh = clamped
+    } else if gpsKmh > 0, dashKmhAt == nil || Date().timeIntervalSince(dashKmhAt!) > 2 {
+      self.speedKmh = gpsKmh
+    } else if dashKmhAt == nil || Date().timeIntervalSince(dashKmhAt!) > 2 {
+      self.speedKmh = 0
+    }
+    if turns > 0 {
+      dashRpmAt = Date()
+      self.rpm = turns
+    } else if dashRpmAt == nil || Date().timeIntervalSince(dashRpmAt!) > 3 {
+      self.rpm = 0
+    }
+    let readingChanged = self.speedKmh != previousSpeed || self.rpm != previousRpm
     self.frontBar = bar(frontBar)
     self.rearBar = bar(rearBar)
-    let nextLayout = layout == "map" || layout == "gauge" ? layout : "split"
+    let nextLayout = layout == "map" || layout == "gauge" || layout == "carplay" ? layout : "split"
     let layoutChanged = nextLayout != projection
     projection = nextLayout
+    let panelChanged = panel != carplayPanel || detail != carplayDetail || banner != navBanner
+    navBanner = banner
+    carplayPanel = panel.isEmpty ? "home" : panel
+    carplayDetail = detail
+    if !route.isEmpty || phoneRoute {
+      routeCoords = route
+      phoneRoute = !route.isEmpty
+    }
     let nextAccent = rgb(accent)
     let nextFill = rgb(fill)
     let themeChanged = theme != themeName
@@ -155,7 +189,7 @@ final class CarbitH264Capture: NSObject {
     }
     let pathChanged = backgroundPath != storedPath
     if pathChanged { storedPath = backgroundPath }
-    if readingChanged { forceNextKey = true }
+    if readingChanged || panelChanged { forceNextKey = true }
     let center = mapCenter
     let dest = destination
     lock.unlock()
@@ -231,6 +265,8 @@ final class CarbitH264Capture: NSObject {
       guard let self else { return }
       self.locationManager.stopUpdatingLocation()
       self.locating = false
+      self.mapView?.removeFromSuperview()
+      self.mapView = nil
     }
     drawQueue.sync {
       timer?.cancel()
@@ -360,6 +396,11 @@ final class CarbitH264Capture: NSObject {
 
     let canvas = CGSize(width: CGFloat(width), height: CGFloat(height))
     let layout = readLayout()
+    if layout.projection == "carplay" {
+      drawCarPlay(in: context, canvas: canvas, panel: layout.panel, detail: layout.detail, speed: layout.speed)
+      flipRows(pixel)
+      return
+    }
     context.setFillColor(CGColor(red: layout.fill.0, green: layout.fill.1, blue: layout.fill.2, alpha: 1))
     context.fill(CGRect(origin: .zero, size: canvas))
     let gaugeOnly = layout.projection == "gauge"
@@ -367,7 +408,12 @@ final class CarbitH264Capture: NSObject {
     if !gaugeOnly {
       let mapRect = mapPanel(canvas: canvas, mapOnly: mapOnly)
       drawAppleMap(in: context, rect: mapRect)
-      drawPuck(in: context, at: CGPoint(x: mapRect.midX, y: mapRect.midY), course: layout.course)
+      drawPuck(
+        in: context,
+        at: CGPoint(x: mapRect.minX + mapRect.width * layout.puckX, y: mapRect.minY + mapRect.height * layout.puckY),
+        course: layout.course
+      )
+      drawNavBanner(in: context, mapRect: mapRect, text: layout.banner)
     }
     if !mapOnly {
       let gauge = gaugeOnly
@@ -430,11 +476,16 @@ final class CarbitH264Capture: NSObject {
     course: CLLocationDirection,
     theme: String,
     accent: (CGFloat, CGFloat, CGFloat),
-    fill: (CGFloat, CGFloat, CGFloat)
+    fill: (CGFloat, CGFloat, CGFloat),
+    panel: String,
+    detail: String,
+    puckX: CGFloat,
+    puckY: CGFloat,
+    banner: String
   ) {
     lock.lock()
     defer { lock.unlock() }
-    return (projection, speedKmh, rpm, frontBar, rearBar, course, themeName, accentRGB, fillRGB)
+    return (projection, speedKmh, rpm, frontBar, rearBar, course, themeName, accentRGB, fillRGB, carplayPanel, carplayDetail, puckX, puckY, navBanner)
   }
 
   private func mapPanel(canvas: CGSize, mapOnly: Bool) -> CGRect {
@@ -442,24 +493,24 @@ final class CarbitH264Capture: NSObject {
     return CGRect(x: canvas.width * 0.48, y: canvas.height * 0.06, width: canvas.width * 0.48, height: canvas.height * 0.88)
   }
 
+  private func keyWindow() -> UIWindow? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    return scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.flatMap(\.windows).first
+  }
+
+  /// NConnect يحط MKMapView على نافذة الآيفون عشان الزحمة والـ GPU يرسموا، مش لقطة من غير اتجاه.
   private func ensureMap() {
     if mapView != nil { return }
-    guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
-    let host = UIWindow(windowScene: scene)
-    host.frame = CGRect(x: -2400, y: 0, width: 800, height: 480)
-    host.windowLevel = UIWindow.Level(rawValue: -1)
-    host.isHidden = false
-    let root = UIViewController()
-    host.rootViewController = root
-    let map = MKMapView(frame: host.bounds)
-    map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    map.mapType = .hybrid
+    guard let window = keyWindow() else { return }
+    let map = MKMapView(frame: CGRect(x: 0, y: window.bounds.height, width: 800, height: 480))
+    map.isUserInteractionEnabled = false
+    map.mapType = .standard
     map.pointOfInterestFilter = .includingAll
     map.showsBuildings = true
     map.showsCompass = false
+    map.showsTraffic = true
     map.delegate = self
-    root.view.addSubview(map)
-    mapHost = host
+    window.addSubview(map)
     mapView = map
     let clock = DispatchSource.makeTimerSource(queue: .main)
     clock.schedule(deadline: .now() + 0.6, repeating: .milliseconds(1200))
@@ -468,17 +519,65 @@ final class CarbitH264Capture: NSObject {
     clock.resume()
   }
 
+  private func followDistance(speed: Int) -> CLLocationDistance {
+    switch speed {
+    case ..<20: return 450
+    case ..<40: return 700
+    case ..<60: return 1100
+    case ..<90: return 1600
+    default: return 2200
+    }
+  }
+
+  private func ahead(_ coord: CLLocationCoordinate2D, heading: CLLocationDirection, meters: Double) -> CLLocationCoordinate2D {
+    let rad = heading * .pi / 180
+    let lat = coord.latitude + (meters * cos(rad)) / 111_320
+    let lng = coord.longitude + (meters * sin(rad)) / (111_320 * max(0.2, cos(coord.latitude * .pi / 180)))
+    return CLLocationCoordinate2D(latitude: lat, longitude: lng)
+  }
+
+  /// كاميرا باتجاه السير، أقرب في السرعة الهادية، والدراج تحت عشان الطريق القدّام يبان.
+  private func applyCamera(on map: MKMapView, center: CLLocationCoordinate2D) {
+    lock.lock()
+    let speed = speedKmh
+    let heading = course >= 0 ? course : 0
+    let navigating = destination != nil
+    lock.unlock()
+    let distance = followDistance(speed: speed)
+    let look = navigating ? ahead(center, heading: heading, meters: distance * 0.28) : center
+    let camera = MKMapCamera(lookingAtCenter: look, fromDistance: distance, pitch: navigating ? 45 : 0, heading: heading)
+    map.setCamera(camera, animated: false)
+    let point = map.convert(center, toPointTo: map)
+    let spanW = max(map.bounds.width, 1)
+    let spanH = max(map.bounds.height, 1)
+    lock.lock()
+    puckX = min(0.92, max(0.08, point.x / spanW))
+    puckY = min(0.92, max(0.08, point.y / spanH))
+    lock.unlock()
+  }
+
+  private func showRoute(on map: MKMapView, coords: [CLLocationCoordinate2D]) {
+    map.removeOverlays(map.overlays)
+    guard coords.count > 1 else { return }
+    var line = coords
+    map.addOverlay(MKPolyline(coordinates: &line, count: line.count))
+  }
+
   private func syncMap(center: CLLocationCoordinate2D?, destination: CLLocationCoordinate2D?, forceRoute: Bool) {
     ensureMap()
-    guard let map = mapView else { return }
+    guard let map = mapView, let window = keyWindow() else { return }
     lock.lock()
     let mode = projection
+    let usingPhone = phoneRoute
+    let coords = routeCoords
     lock.unlock()
     let canvas = CGSize(width: CGFloat(max(width, 16)), height: CGFloat(max(height, 16)))
     let panel = mapPanel(canvas: canvas, mapOnly: mode == "map")
     let size = CGSize(width: max(64, floor(panel.width)), height: max(64, floor(panel.height)))
-    map.frame = CGRect(origin: .zero, size: size)
-    mapHost?.frame = CGRect(x: -2400, y: 0, width: size.width, height: size.height)
+    map.frame = CGRect(x: 0, y: window.bounds.height, width: size.width, height: size.height)
+    map.showsTraffic = true
+    let hour = Calendar.current.component(.hour, from: Date())
+    map.overrideUserInterfaceStyle = (hour >= 19 || hour < 6) ? .dark : .light
     map.removeAnnotations(map.annotations)
     if let destination {
       let pin = MKPointAnnotation()
@@ -486,73 +585,96 @@ final class CarbitH264Capture: NSObject {
       pin.title = destinationName.isEmpty ? nil : destinationName
       map.addAnnotation(pin)
     }
-    guard let center else {
-      routeCoords = []
+    guard let rider = center else {
       if let destination {
-        map.setRegion(MKCoordinateRegion(center: destination, latitudinalMeters: 1400, longitudinalMeters: 1400), animated: false)
+        map.setCamera(MKMapCamera(lookingAtCenter: destination, fromDistance: 1400, pitch: 0, heading: 0), animated: false)
       }
       captureMap()
       return
     }
-    if destination == nil {
+    applyCamera(on: map, center: rider)
+    guard let goal = destination else {
+      directions?.cancel()
       map.removeOverlays(map.overlays)
-      routeAnchor = nil
-      routeCoords = []
-      map.setRegion(MKCoordinateRegion(center: center, latitudinalMeters: 1400, longitudinalMeters: 1400), animated: false)
+      captureMap()
+      return
+    }
+    if usingPhone {
+      directions?.cancel()
+      showRoute(on: map, coords: coords)
       captureMap()
       return
     }
     let moved: Bool
     if let routeAnchor {
       moved = CLLocation(latitude: routeAnchor.latitude, longitude: routeAnchor.longitude)
-        .distance(from: CLLocation(latitude: center.latitude, longitude: center.longitude)) > 40
+        .distance(from: CLLocation(latitude: rider.latitude, longitude: rider.longitude)) > 40
     } else {
       moved = true
     }
-    if !forceRoute, !moved, !map.overlays.isEmpty { return }
-    guard let destination else { return }
+    if !forceRoute, !moved, !map.overlays.isEmpty {
+      captureMap()
+      return
+    }
     directions?.cancel()
     let request = MKDirections.Request()
-    request.source = MKMapItem(placemark: MKPlacemark(coordinate: center))
-    request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
+    request.source = MKMapItem(placemark: MKPlacemark(coordinate: rider))
+    request.destination = MKMapItem(placemark: MKPlacemark(coordinate: goal))
     request.transportType = .automobile
     let lookup = MKDirections(request: request)
     directions = lookup
-    routeAnchor = center
+    routeAnchor = rider
     lookup.calculate { [weak self] response, _ in
-      guard let self, let route = response?.routes.first else { return }
-      map.removeOverlays(map.overlays)
-      map.addOverlay(route.polyline)
+      guard let self, !self.phoneRoute, let route = response?.routes.first else { return }
       let count = route.polyline.pointCount
-      var coords = [CLLocationCoordinate2D](repeating: kCLLocationCoordinate2DInvalid, count: count)
-      route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: count))
-      self.routeCoords = coords
-      map.setVisibleMapRect(route.polyline.boundingMapRect, edgePadding: UIEdgeInsets(top: 36, left: 36, bottom: 36, right: 36), animated: false)
+      var next = [CLLocationCoordinate2D](repeating: kCLLocationCoordinate2DInvalid, count: count)
+      route.polyline.getCoordinates(&next, range: NSRange(location: 0, length: count))
+      self.lock.lock()
+      self.routeCoords = next
+      self.lock.unlock()
+      self.showRoute(on: map, coords: next)
+      self.applyCamera(on: map, center: rider)
       self.captureMap()
     }
   }
 
-  /// لقطة MapKit عالية الدقة (هجين: طرق وأسماء)، مش رسم الشاشة ومش نافذة مخفية فاضية.
+  /// رسم خريطة الـ GPU نفسها (زحمة واتجاه) وبعدها لقطة بنفس الكاميرا لو الرسم لسه فاضي.
   private func captureMap() {
     guard let map = mapView, map.bounds.width > 2, map.bounds.height > 2 else { return }
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 2
+    format.opaque = true
+    var drew = false
+    let live = UIGraphicsImageRenderer(size: map.bounds.size, format: format).image { _ in
+      drew = map.drawHierarchy(in: map.bounds, afterScreenUpdates: false)
+    }
+    if drew, let cg = live.cgImage {
+      lock.lock()
+      mapImage = cg
+      lock.unlock()
+      requestSync()
+      return
+    }
     let pixel = CGSize(width: map.bounds.width * 2, height: map.bounds.height * 2)
     let options = MKMapSnapshotter.Options()
-    options.region = map.region
+    options.camera = map.camera
     options.size = pixel
     options.scale = 1
-    options.mapType = .hybrid
+    options.mapType = .standard
     options.showsBuildings = true
     options.pointOfInterestFilter = .includingAll
     snapshotter?.cancel()
     let shot = MKMapSnapshotter(options: options)
     snapshotter = shot
+    lock.lock()
     let coords = routeCoords
+    lock.unlock()
     shot.start { [weak self] snapshot, _ in
       guard let self, let snapshot else { return }
-      let format = UIGraphicsImageRendererFormat()
-      format.scale = 1
-      format.opaque = true
-      let image = UIGraphicsImageRenderer(size: pixel, format: format).image { _ in
+      let shotFormat = UIGraphicsImageRendererFormat()
+      shotFormat.scale = 1
+      shotFormat.opaque = true
+      let image = UIGraphicsImageRenderer(size: pixel, format: shotFormat).image { _ in
         snapshot.image.draw(in: CGRect(origin: .zero, size: pixel))
         guard coords.count > 1 else { return }
         let path = UIBezierPath()
@@ -561,11 +683,7 @@ final class CarbitH264Capture: NSObject {
         path.lineCapStyle = .round
         for (index, coord) in coords.enumerated() {
           let point = snapshot.point(for: coord)
-          if index == 0 {
-            path.move(to: point)
-          } else {
-            path.addLine(to: point)
-          }
+          if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
         UIColor.systemBlue.setStroke()
         path.stroke()
@@ -576,6 +694,18 @@ final class CarbitH264Capture: NSObject {
       self.lock.unlock()
       self.requestSync()
     }
+  }
+
+  /// شريط التوجيه فوق الخريطة: الخطوة الجاية والمسافة المتبقية.
+  private func drawNavBanner(in context: CGContext, mapRect: CGRect, text: String) {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    let bar = CGRect(x: mapRect.minX + 10, y: mapRect.maxY - 58, width: max(40, mapRect.width - 20), height: 46)
+    context.setFillColor(CGColor(red: 0.02, green: 0.08, blue: 0.16, alpha: 0.88))
+    context.addPath(CGPath(roundedRect: bar, cornerWidth: 12, cornerHeight: 12, transform: nil))
+    context.fillPath()
+    let ink = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+    draw(trimmed, at: CGPoint(x: bar.midX, y: bar.midY + 6), size: min(28, bar.height * 0.42), context: context, color: ink, center: true)
   }
 
   private func drawAppleMap(in context: CGContext, rect: CGRect) {
@@ -622,25 +752,75 @@ final class CarbitH264Capture: NSObject {
     rear: Double?,
     accent: (CGFloat, CGFloat, CGFloat)
   ) {
-    let box = CGRect(x: 16, y: 14, width: min(280, canvas.width * 0.46), height: canvas.height * 0.34)
+    let boxH = canvas.height * 0.34
+    let box = CGRect(
+      x: 16,
+      y: canvas.height * 0.5 - boxH * 0.5,
+      width: min(280, canvas.width * 0.46),
+      height: boxH
+    )
     context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.55))
     context.addPath(CGPath(roundedRect: box, cornerWidth: 12, cornerHeight: 12, transform: nil))
     context.fillPath()
     let ink = CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 1)
     draw("\(speed)", at: CGPoint(x: box.minX + 14, y: box.midY + 8), size: canvas.height * 0.11, context: context, color: ink, center: false)
     draw("km/h", at: CGPoint(x: box.maxX - 62, y: box.midY + 10), size: canvas.height * 0.04, context: context, color: ink, center: false)
-    draw("\(rpm) rpm", at: CGPoint(x: box.minX + 14, y: box.midY - box.height * 0.22), size: canvas.height * 0.045, context: context, color: ink, center: false)
+    draw(rpmText(rpm), at: CGPoint(x: box.minX + 14, y: box.midY - box.height * 0.22), size: canvas.height * 0.045, context: context, color: ink, center: false)
     draw(tireLine(front: front, rear: rear), at: CGPoint(x: box.minX + 14, y: box.minY + 10), size: canvas.height * 0.04, context: context, color: ink, center: false)
+  }
+
+  /// صفحة CarPlay اللي الآيفون مفتوحها: الشبكة أو الهاتف أو الرسائل أو الموسيقى، وتتبعت للشاشة.
+  private func drawCarPlay(in context: CGContext, canvas: CGSize, panel: String, detail: String, speed: Int) {
+    context.setFillColor(CGColor(red: 0.04, green: 0.05, blue: 0.07, alpha: 1))
+    context.fill(CGRect(origin: .zero, size: canvas))
+    let ink = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+    let titles = [
+      "home": "CarPlay",
+      "phone": "الهاتف",
+      "messages": "الرسائل",
+      "music": "الموسيقى",
+      "maps": "الخريطة",
+      "podcasts": "بودكاست",
+      "calendar": "التقويم",
+      "books": "الكتب",
+      "settings": "الإعدادات",
+      "youtube": "يوتيوب",
+    ]
+    let title = titles[panel] ?? "CarPlay"
+    draw(title, at: CGPoint(x: canvas.width * 0.5, y: canvas.height * 0.72), size: canvas.height * 0.09, context: context, color: ink, center: true)
+    if !detail.isEmpty {
+      draw(detail, at: CGPoint(x: canvas.width * 0.5, y: canvas.height * 0.56), size: canvas.height * 0.07, context: context, color: ink, center: true)
+    } else if panel == "home" {
+      let names = ["الهاتف", "الموسيقى", "الخريطة", "الرسائل", "بودكاست", "الكتب", "التقويم", "الإعدادات"]
+      for (index, name) in names.enumerated() {
+        let col = index % 4
+        let row = index / 4
+        let x = canvas.width * (0.18 + CGFloat(col) * 0.2)
+        let y = canvas.height * (0.62 - CGFloat(row) * 0.22)
+        draw(name, at: CGPoint(x: x, y: y), size: canvas.height * 0.045, context: context, color: ink, center: true)
+      }
+    }
+    draw("\(speed)", at: CGPoint(x: canvas.width * 0.12, y: canvas.height * 0.16), size: canvas.height * 0.08, context: context, color: ink, center: true)
+    draw("km/h", at: CGPoint(x: canvas.width * 0.12, y: canvas.height * 0.08), size: canvas.height * 0.04, context: context, color: ink, center: true)
   }
 
   private func drawRpm(in context: CGContext, gauge: CGRect, rpm: Int, accent: (CGFloat, CGFloat, CGFloat)) {
     let ink = CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 1)
-    draw("\(rpm) rpm", at: CGPoint(x: gauge.midX, y: gauge.minY + gauge.height * 0.34), size: gauge.height * 0.07, context: context, color: ink, center: true)
+    // تحت السرعة في نص الشاشة، زي NConnect.
+    draw(rpmText(rpm), at: CGPoint(x: gauge.midX, y: gauge.midY - gauge.height * 0.06), size: gauge.height * 0.07, context: context, color: ink, center: true)
+  }
+
+  /// عداد السكوتر بيكتب 2.3 وعلى جنبه ×1000. 2300 لفة تترسم 2.3 ×1000 rpm.
+  private func rpmText(_ rpm: Int) -> String {
+    if rpm >= 1000 {
+      return String(format: "%.1f ×1000 rpm", Double(rpm) / 1000)
+    }
+    return "\(rpm) rpm"
   }
 
   private func drawTires(in context: CGContext, gauge: CGRect, front: Double?, rear: Double?, accent: (CGFloat, CGFloat, CGFloat)) {
     let ink = CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 1)
-    draw(tireLine(front: front, rear: rear), at: CGPoint(x: gauge.midX, y: gauge.minY + gauge.height * 0.42), size: gauge.height * 0.055, context: context, color: ink, center: true)
+    draw(tireLine(front: front, rear: rear), at: CGPoint(x: gauge.midX, y: gauge.midY - gauge.height * 0.16), size: gauge.height * 0.055, context: context, color: ink, center: true)
   }
 
   private func tireLine(front: Double?, rear: Double?) -> String {
@@ -722,10 +902,11 @@ final class CarbitH264Capture: NSObject {
   private func drawLiveSpeed(in context: CGContext, gauge: CGRect, speed: Int, accent: (CGFloat, CGFloat, CGFloat)) {
     let ink = CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 1)
     let shadow = CGColor(red: 0, green: 0, blue: 0, alpha: 0.85)
-    let origin = CGPoint(x: gauge.midX, y: gauge.minY + gauge.height * 0.16)
+    // السرعة في نص لوحة العداد (مش فوق الشاشة).
+    let origin = CGPoint(x: gauge.midX, y: gauge.midY + gauge.height * 0.08)
     draw("\(speed)", at: CGPoint(x: origin.x + 2, y: origin.y - 2), size: gauge.height * 0.22, context: context, color: shadow, center: true)
     draw("\(speed)", at: origin, size: gauge.height * 0.22, context: context, color: ink, center: true)
-    draw("km/h", at: CGPoint(x: gauge.midX, y: gauge.minY + gauge.height * 0.08), size: gauge.height * 0.055, context: context, color: ink, center: true)
+    draw("km/h", at: CGPoint(x: gauge.midX, y: gauge.midY - gauge.height * 0.02), size: gauge.height * 0.055, context: context, color: ink, center: true)
   }
 
   private func applyBackground(_ path: String?) {
@@ -778,12 +959,19 @@ final class CarbitH264Capture: NSObject {
   }
 
   private func draw(_ text: String, at point: CGPoint, size: CGFloat, context: CGContext, color: CGColor, center: Bool) {
-    let font = CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
+    let uiFont = UIFont.systemFont(ofSize: size, weight: .bold)
+    let font = CTFontCreateWithFontDescriptor(uiFont.fontDescriptor, size, nil)
     let attrs: [NSAttributedString.Key: Any] = [
       .font: font,
       .foregroundColor: color,
     ]
-    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+    var styled = attrs
+    if text.unicodeScalars.contains(where: { (0x0600...0x06FF).contains($0.value) }) {
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.baseWritingDirection = .rightToLeft
+      styled[.paragraphStyle] = paragraph
+    }
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: styled))
     var x = point.x
     if center {
       let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
@@ -909,13 +1097,23 @@ extension CarbitH264Capture: CLLocationManagerDelegate {
   func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
     guard let loc = locations.last else { return }
     let accuracy = loc.horizontalAccuracy
-    if accuracy < 0 || accuracy > 80 { return }
+    let moveMap = accuracy >= 0 && accuracy <= 80
     lock.lock()
-    mapCenter = loc.coordinate
-    if loc.course >= 0 { course = loc.course }
+    if moveMap {
+      mapCenter = loc.coordinate
+      if loc.course >= 0 { course = loc.course }
+    }
+    if loc.speed >= 0 {
+      let kmh = Int((loc.speed * 3.6).rounded())
+      let shown = (kmh >= 2 && kmh <= 350) ? kmh : 0
+      gpsKmh = shown
+      let dashFresh = dashKmhAt.map { Date().timeIntervalSince($0) < 2 } ?? false
+      if !dashFresh { speedKmh = shown }
+    }
     let dest = destination
-    let coordinate = loc.coordinate
+    let coordinate = mapCenter
     lock.unlock()
+    if !moveMap { return }
     DispatchQueue.main.async { [weak self] in
       self?.syncMap(center: coordinate, destination: dest, forceRoute: false)
     }

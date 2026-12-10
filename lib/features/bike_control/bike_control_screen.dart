@@ -24,6 +24,8 @@ class BikeControlScreen extends StatefulWidget {
 class _BikeControlScreenState extends State<BikeControlScreen> {
   String? _qr;
   String? _volts;
+  String? _busy;
+  String? _lit;
   final _pin = TextEditingController(text: NConnectZontesConstants.knownBluetoothPin);
 
   @override
@@ -66,12 +68,12 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
     setState(() => _qr = raw);
   }
 
-  Future<void> _send(Future<void> Function() action, String label, {bool park = false}) async {
+  Future<bool> _send(Future<void> Function() action, String label, {bool park = false}) async {
     final qr = _qr;
     final lang = ZcLang.of(context);
     if (qr == null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t('scanFirst'))));
-      return;
+      return false;
     }
     final pin = _pin.text.trim();
     if (pin.length == 6) await widget.client.rememberPin(pin);
@@ -79,7 +81,7 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
       await widget.client.pairFromQrPayload(qr, pin6: pin);
       await action();
     } on BikeCommandException catch (error) {
-      if (!mounted) return;
+      if (!mounted) return false;
       if (error.code == 'rejected') {
         final next = await _askPin(lang);
         if (next != null) {
@@ -87,9 +89,9 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
           await widget.client.rememberPin(next);
         }
       }
-      if (!mounted) return;
+      if (!mounted) return false;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang.t(error.code))));
-      return;
+      return false;
     }
     if (park) {
       final spot = await rememberParking();
@@ -98,8 +100,19 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
         if (scope != null && spot != null) scope.showParking(spot);
       }
     }
-    if (!mounted) return;
+    if (!mounted) return false;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(label)));
+    return true;
+  }
+
+  Future<void> _markPower(String id, Future<void> Function() action, String label, {bool park = false}) async {
+    setState(() => _busy = id);
+    final ok = await _send(action, label, park: park);
+    if (!mounted) return;
+    setState(() {
+      _busy = null;
+      if (ok) _lit = id;
+    });
   }
 
   Future<String?> _askPin(ZcLang lang) {
@@ -126,8 +139,8 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
     );
   }
 
-  Future<void> _light(int mode, int red, int green, int blue) {
-    return _send(() => widget.client.setAccentLight(mode, red, green, blue), ZcLang.of(context).t('cmdSent'));
+  Future<void> _light(int mode, int red, int green, int blue) async {
+    await _send(() => widget.client.setAccentLight(mode, red, green, blue), ZcLang.of(context).t('cmdSent'));
   }
 
   String _voltLabel(ZcLang lang) {
@@ -164,10 +177,10 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
     final lang = ZcLang.of(context);
     final linked = _qr != null;
     final actions = [
-      (Icons.power_settings_new_rounded, ZcColors.cyan, lang.t('powerOn'), lang.t('powerOnSub'), () => _send(widget.client.unlock, lang.t('sentOn'))),
-      (Icons.power_settings_new_rounded, ZcColors.red, lang.t('powerOff'), lang.t('powerOffSub'), () => _send(widget.client.lock, lang.t('sentOff'), park: true)),
-      (Icons.local_gas_station_rounded, ZcColors.orange, lang.t('openTank'), lang.t('fuelTank'), () => _send(widget.client.openFuelCap, lang.t('sentTank'))),
-      (Icons.inventory_2_outlined, ZcColors.purple, lang.t('openTrunk'), lang.t('storageBox'), () => _send(widget.client.openTrunk, lang.t('sentTrunk'))),
+      ('on', Icons.power_settings_new_rounded, ZcColors.cyan, lang.t('powerOn'), lang.t('powerOnSub'), () => _markPower('on', widget.client.unlock, lang.t('powerOnDone'))),
+      ('off', Icons.power_settings_new_rounded, ZcColors.red, lang.t('powerOff'), lang.t('powerOffSub'), () => _markPower('off', widget.client.lock, lang.t('powerOffDone'), park: true)),
+      ('tank', Icons.local_gas_station_rounded, ZcColors.orange, lang.t('openTank'), lang.t('fuelTank'), () async { await _send(widget.client.openFuelCap, lang.t('sentTank')); }),
+      ('trunk', Icons.inventory_2_outlined, ZcColors.purple, lang.t('openTrunk'), lang.t('storageBox'), () async { await _send(widget.client.openTrunk, lang.t('sentTrunk')); }),
     ];
     return Scaffold(
       backgroundColor: ZcColors.bg,
@@ -177,6 +190,10 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
         children: [
           Text(lang.t('bikeHint'), style: const TextStyle(color: ZcColors.sub, height: 1.4)),
           const SizedBox(height: 14),
+          if (_lit != null || _busy == 'on' || _busy == 'off') ...[
+            _PowerMark(on: _busy == 'on' || (_busy == null && _lit == 'on'), busy: _busy == 'on' || _busy == 'off'),
+            const SizedBox(height: 12),
+          ],
           GridView.count(
             crossAxisCount: 2,
             shrinkWrap: true,
@@ -187,11 +204,17 @@ class _BikeControlScreenState extends State<BikeControlScreen> {
             children: [
               for (final action in actions)
                 _LockCard(
-                  icon: action.$1,
-                  color: action.$2,
-                  title: action.$3,
-                  subtitle: action.$4,
-                  onTap: action.$5,
+                  icon: action.$2,
+                  color: action.$3,
+                  title: action.$4,
+                  subtitle: _busy == action.$1
+                      ? lang.t(action.$1 == 'off' ? 'stopping' : 'starting')
+                      : _lit == action.$1
+                          ? lang.t(action.$1 == 'on' ? 'powerOnDone' : 'powerOffDone')
+                          : action.$5,
+                  marked: _lit == action.$1,
+                  busy: _busy == action.$1,
+                  onTap: action.$6,
                 ),
             ],
           ),
@@ -303,6 +326,40 @@ class _LightChip extends StatelessWidget {
   }
 }
 
+class _PowerMark extends StatelessWidget {
+  const _PowerMark({required this.on, required this.busy});
+
+  final bool on;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = ZcLang.of(context);
+    final color = busy ? ZcColors.orange : (on ? ZcColors.ok : ZcColors.red);
+    final label = busy ? lang.t(on ? 'starting' : 'stopping') : lang.t(on ? 'powerLive' : 'powerOffDone');
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color, width: 1.6),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (busy)
+            SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2.4, color: color))
+          else
+            Icon(on ? Icons.check_circle_rounded : Icons.power_settings_new_rounded, color: color, size: 20),
+          const SizedBox(width: 8),
+          Flexible(child: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 16))),
+        ],
+      ),
+    );
+  }
+}
+
 class _LockCard extends StatelessWidget {
   const _LockCard({
     required this.icon,
@@ -310,6 +367,8 @@ class _LockCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.marked = false,
+    this.busy = false,
   });
 
   final IconData icon;
@@ -317,6 +376,8 @@ class _LockCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final bool marked;
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -345,11 +406,18 @@ class _LockCard extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(icon, color: color, size: 36, shadows: [Shadow(color: color, blurRadius: 16)]),
+                  if (busy)
+                    SizedBox(width: 36, height: 36, child: CircularProgressIndicator(strokeWidth: 3, color: color))
+                  else
+                    Icon(marked ? Icons.check_circle_rounded : icon, color: marked ? ZcColors.ok : color, size: 36, shadows: [Shadow(color: marked ? ZcColors.ok : color, blurRadius: 16)]),
                   const SizedBox(height: 10),
                   Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
                   const SizedBox(height: 2),
-                  Text(subtitle, style: const TextStyle(color: ZcColors.sub, fontSize: 11)),
+                  Text(
+                    subtitle,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: marked ? ZcColors.ok : ZcColors.sub, fontSize: 11, fontWeight: marked ? FontWeight.w800 : FontWeight.w500),
+                  ),
                 ],
               ),
             ),

@@ -1,0 +1,24 @@
+{
+  "CFBundleShortVersionString": "0.15.0",
+  "CFBundleVersion": "1",
+  "CFBundleIdentifier": "vn.tftlink.nconnect",
+  "CFBundleDisplayName": "NConnect",
+  "CFBundleURLTypes": null,
+  "LSApplicationQueriesSchemes": [
+    "comgooglemaps"
+  ],
+  "UIBackgroundModes": [
+    "external-accessory",
+    "bluetooth-central",
+    "location",
+    "audio"
+  ],
+  "NSBonjourServices": [
+    "_myspin._tcp",
+    "_airplay._tcp",
+    "_raop._tcp",
+    "_carplay-ctrl._tcp"
+  ],
+  "NSLocationWhenInUseUsageDescription": "NConnect d\u00f9ng v\u1ecb tr\u00ed \u0111\u1ec3 v\u1ebd b\u1ea3n \u0111\u1ed3 v\u00e0 d\u1eabn \u0111\u01b0\u1eddng tr\u00ean \u0111\u1ed3ng h\u1ed3 xe, k\u1ec3 c\u1ea3 khi kho\u00e1 m\u00e1y.",
+  "NSLocalNetworkUsageDescription": "NConnect n\u1ed1i v\u1edbi \u0111\u1ed3ng h\u1ed3 xe (Zontes, TMAX / Tracer, BMW) qua Wi-Fi c\u1ee7a xe \u0111\u1ec3 \u0111\u01b0a b\u1ea3n \u0111\u1ed3 l\u00ean \u0111\u1ed3ng h\u1ed3."
+}

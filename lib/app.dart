@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
+import 'package:zontes_connect/core/maps/shared_maps.dart';
 import 'package:zontes_connect/core/theme/zc_photos.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
 import 'package:zontes_connect/core/protocol/zontes_link_session.dart';
@@ -72,6 +73,7 @@ class _ZontesConnectAppState extends State<ZontesConnectApp> {
     super.initState();
     _lang.load();
     unawaited(startSavedDashLink());
+    unawaited(listenSharedGoogleMaps());
     _remote.load().whenComplete(_remote.watchNearby);
   }
 
