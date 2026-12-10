@@ -104,9 +104,39 @@ Home card labels in our app were aligned to this (Re-activate / Reset Wi‑Fi ca
 
 ---
 
-## 7) Still Mac-only (if a Cloud Mac appears later)
+## 7) Function bodies (radare2, arm64)
 
-- Interactive decompile of `CarbitWire.readPxc` / `YunmoH264Link.encodeCmd` bodies.  
-- Exact `:10930` vs Yunmo `:8200` branch for Zontes SKUs.  
-- Private Google tile session URL used by `GoogleTiles.session`.  
-- Full AirPlay pairing (`CarPlayPairSetupHandler` / SRP6a) for a native receiver — not required for Zontes TFT Carbit path.
+These are the frames recovered from the function bodies, not from names.
+
+### `CarbitWire.pxc` / `readPxc` (`0x1001cc3f0` / `0x1001cc494`)
+
+Little-endian, same layout our Dart `carbitFrame` already sends:
+
+1. `u32` command
+2. `u32` total length = payload + 16
+3. `u32` command XOR length
+4. `u32` zero
+5. payload
+
+`readPxc` reads 16 bytes, checks word2 == word0 XOR word1, rejects a length under 16 or over `0x400 << 12` (4 MiB), then reads the rest.
+
+### `YunmoH264Link.encodeCmd` / `readCmd` (`0x1007ae720` / `0x1007af1e4`)
+
+```
+FE FE FE FE | cmd | lenHi | lenLo | (lenHi+lenLo) | payload | sum8
+```
+
+Length is big-endian, max `0x2800`. The last byte is the sum of every byte from `cmd` through the payload. The reader hunts the `FE FE FE FE` sync, refuses a command byte that is also `FE`, then checks that sum. Implemented in `lib/core/protocol/yunmo_frame.dart`.
+
+### Ports inside `ZontesMeter`
+
+- `tcpConnect(ip, 10930)` then `close` — a probe, used when a string contains `|slot=3`.
+- `Sock.connect(host, 8200)` — the socket Yunmo keeps. Yunmo's own connect uses a 5 second timeout; the meter call site uses about 1.2 seconds.
+
+Carbit control ports `10922` and `10920` sit in `CarbitLink`, which is the path the Flutter session already speaks. Yunmo `8200` is the second projection socket. The live session stays on Carbit until a dash answers on 8200.
+
+## 8) Still open
+
+- Which Zontes screen answers video on Carbit `10930` and which one stays on Yunmo `8200`. The meter probes both.
+- The private URL inside `GoogleTiles.session`.
+- AirPlay pairing (`CarPlayPairSetupHandler` / SRP6a). That is the wireless dongle, not the Zontes TFT frame.
