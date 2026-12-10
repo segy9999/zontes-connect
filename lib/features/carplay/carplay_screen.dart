@@ -2,13 +2,17 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:zontes_connect/core/i18n/zc_i18n.dart';
 import 'package:zontes_connect/core/models/wifi_credentials.dart';
 import 'package:zontes_connect/core/platform/carbit_capture.dart';
+import 'package:zontes_connect/core/platform/dash_meter.dart';
 import 'package:zontes_connect/core/protocol/zontes_link_session.dart';
 import 'package:zontes_connect/core/storage/credentials_store.dart';
 import 'package:zontes_connect/core/theme/zc_theme.dart';
+import 'package:zontes_connect/features/carplay/carplay_actions.dart';
 import 'package:zontes_connect/features/dashboard/dashboard_screen.dart';
+import 'package:zontes_connect/features/map/google_dest_screen.dart';
 import 'package:zontes_connect/features/ride/ride_connect_screen.dart';
 
 /// واجهة CarPlay زي NConnect: معاينة على الموبايل، إعادة تفعيل، وإعادة ضبط الواي فاي.
@@ -26,6 +30,12 @@ class _CarPlayScreenState extends State<CarPlayScreen> {
   LinkStep? _step;
   var _inUse = true;
   var _connectingSheet = false;
+  var _page = 'home';
+  var _digits = '';
+  var _msgTo = '';
+  var _msgBody = '';
+  NowPlaying _music = NowPlaying.empty;
+  Timer? _musicTimer;
 
   @override
   void initState() {
@@ -46,12 +56,75 @@ class _CarPlayScreenState extends State<CarPlayScreen> {
       }
     });
     unawaited(_load());
+    _syncDash();
   }
 
   @override
   void dispose() {
     _steps?.cancel();
+    _musicTimer?.cancel();
+    clearCarPlayOnDash();
     super.dispose();
+  }
+
+  void _syncDash() {
+    if (!_inUse) {
+      clearCarPlayOnDash();
+      return;
+    }
+    final detail = switch (_page) {
+      'phone' => _digits,
+      'messages' => _msgBody.isEmpty ? _msgTo : '$_msgTo  $_msgBody',
+      'music' => _music.title.isEmpty ? _music.artist : '${_music.title} — ${_music.artist}',
+      _ => '',
+    };
+    showCarPlayOnDash(_page, detail);
+  }
+
+  void _openPage(String page) {
+    _musicTimer?.cancel();
+    setState(() => _page = page);
+    _syncDash();
+    if (page == 'music') {
+      unawaited(_runMusic('state'));
+      _musicTimer = Timer.periodic(const Duration(seconds: 2), (_) => unawaited(_runMusic('state')));
+    } else if (page == 'maps') {
+      unawaited(Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GoogleDestScreen())));
+    } else if (page == 'podcasts' || page == 'calendar' || page == 'books' || page == 'settings') {
+      unawaited(_launch(switch (page) {
+        'podcasts' => CarPlayApp.podcasts,
+        'calendar' => CarPlayApp.calendar,
+        'books' => CarPlayApp.books,
+        _ => CarPlayApp.settings,
+      }));
+    }
+  }
+
+  Future<void> _launch(CarPlayApp app) async {
+    final uri = carPlayAppUri(app);
+    if (uri == null || !mounted) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _call() async {
+    if (_digits.isEmpty) return;
+    await launchUrl(phoneCallUri(_digits), mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _sendMessage() async {
+    await launchUrl(messageUri(to: _msgTo, body: _msgBody), mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _runMusic(String command) async {
+    final now = await carPlayMusic(command);
+    if (!mounted) return;
+    setState(() => _music = now);
+    _syncDash();
+  }
+
+  void _pressDigit(String key) {
+    setState(() => _digits = '$_digits$key');
+    _syncDash();
   }
 
   Future<void> _load() async {
@@ -178,48 +251,31 @@ class _CarPlayScreenState extends State<CarPlayScreen> {
                       tooltip: lang.t('dashWifi'),
                     ),
                     TextButton.icon(
-                      onPressed: _reactivate,
+                      onPressed: () {
+                        _syncDash();
+                        if (!zontesLink.linked) unawaited(_reactivate());
+                      },
                       icon: const Icon(Icons.open_in_full_rounded, color: ZcColors.red, size: 18),
                       label: Text(lang.t('carplayFull'), style: const TextStyle(color: ZcColors.red, fontWeight: FontWeight.w800)),
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
-                AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF101820),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFF2A3A52)),
-                    ),
-                    child: linked
-                        ? _CarPlayPreview(ssid: ssid)
-                        : Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Text(
-                                ssid == null ? lang.t('carplayNeedWifi') : lang.t('carplayTapPreview'),
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(color: ZcColors.sub, height: 1.35),
-                              ),
-                            ),
-                          ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF101820),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFF2A3A52)),
                   ),
+                  child: _page == 'home' ? _homeGrid() : _appPage(lang),
                 ),
-                const SizedBox(height: 10),
-                Text(lang.t('carplayDashNote'), style: const TextStyle(color: ZcColors.sub, fontSize: 13, height: 1.35)),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: () => unawaited(presentDashAirPlay()),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: ZcColors.red,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                if (!linked) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    ssid == null ? lang.t('carplayNeedWifi') : lang.t('carplayTapPreview'),
+                    style: const TextStyle(color: ZcColors.sub, fontSize: 13, height: 1.35),
                   ),
-                  icon: const Icon(Icons.airplay_rounded),
-                  label: Text(lang.t('carplayAirPlay'), style: const TextStyle(fontWeight: FontWeight.w800)),
-                ),
+                ],
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -267,7 +323,10 @@ class _CarPlayScreenState extends State<CarPlayScreen> {
                 Switch(
                   value: _inUse,
                   activeThumbColor: ZcColors.red,
-                  onChanged: (value) => setState(() => _inUse = value),
+                  onChanged: (value) {
+                    setState(() => _inUse = value);
+                    _syncDash();
+                  },
                 ),
               ],
             ),
@@ -299,38 +358,201 @@ class _CarPlayScreenState extends State<CarPlayScreen> {
       ),
     );
   }
-}
 
-class _CarPlayPreview extends StatelessWidget {
-  const _CarPlayPreview({this.ssid});
-
-  final String? ssid;
-
-  @override
-  Widget build(BuildContext context) {
-    final lang = ZcLang.of(context);
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+  Widget _homeGrid() {
+    const apps = [
+      ('phone', Icons.phone_rounded, 'Phone'),
+      ('music', Icons.music_note_rounded, 'Music'),
+      ('maps', Icons.map_rounded, 'Maps'),
+      ('messages', Icons.message_rounded, 'Messages'),
+      ('podcasts', Icons.podcasts_rounded, 'Podcasts'),
+      ('books', Icons.menu_book_rounded, 'Books'),
+      ('calendar', Icons.calendar_month_rounded, 'Calendar'),
+      ('settings', Icons.settings_rounded, 'Settings'),
+    ];
+    return SizedBox(
+      height: 210,
+      child: Row(
         children: [
-          const Icon(Icons.speed_rounded, color: Colors.white, size: 36),
-          const SizedBox(height: 8),
-          Text(
-            ssid ?? lang.t('carplayReadyShort'),
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+          Container(
+            width: 54,
+            margin: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: const Color(0xFF1A2230), borderRadius: BorderRadius.circular(12)),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                Text(TimeOfDay.now().format(context), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                IconButton(onPressed: () => _openPage('maps'), icon: const Icon(Icons.navigation_rounded, color: Colors.white70, size: 18)),
+                IconButton(onPressed: () => _openPage('music'), icon: const Icon(Icons.music_note_rounded, color: Colors.white70, size: 18)),
+                IconButton(onPressed: () => _openPage('home'), icon: const Icon(Icons.home_rounded, color: Colors.white, size: 20)),
+              ],
+            ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            lang.t('carplayDashNote'),
-            textAlign: TextAlign.center,
-            maxLines: 4,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.3),
+          Expanded(
+            child: GridView.count(
+              crossAxisCount: 4,
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+              padding: const EdgeInsets.fromLTRB(0, 10, 10, 10),
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                for (final app in apps)
+                  InkWell(
+                    onTap: () => _openPage(app.$1),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(color: const Color(0xFF243044), borderRadius: BorderRadius.circular(10)),
+                          child: Icon(app.$2, color: Colors.white, size: 18),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(app.$3, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 9)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _appPage(ZcLang lang) {
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              IconButton(
+                onPressed: () => _openPage('home'),
+                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+              ),
+              Text(lang.t('carplayBack'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+            ],
+          ),
+          if (_page == 'phone') _phone(lang) else if (_page == 'messages') _messages(lang) else if (_page == 'music') _musicPage(lang) else _openExternal(lang),
+        ],
+      ),
+    );
+  }
+
+  Widget _phone(ZcLang lang) {
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
+    return Column(
+      children: [
+        Text(_digits.isEmpty ? lang.t('carplayNumber') : _digits, style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        GridView.count(
+          crossAxisCount: 3,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          childAspectRatio: 2.1,
+          children: [
+            for (final key in keys)
+              InkWell(
+                onTap: () => _pressDigit(key),
+                child: Center(child: Text(key, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700))),
+              ),
+          ],
+        ),
+        Row(
+          children: [
+            IconButton(
+              onPressed: () {
+                if (_digits.isEmpty) return;
+                setState(() => _digits = _digits.substring(0, _digits.length - 1));
+                _syncDash();
+              },
+              icon: const Icon(Icons.backspace_outlined, color: Colors.white70),
+            ),
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: _digits.isEmpty ? null : () => unawaited(_call()),
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFF30D158), foregroundColor: Colors.white),
+                icon: const Icon(Icons.phone_rounded),
+                label: Text(lang.t('carplayCall')),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _messages(ZcLang lang) {
+    return Column(
+      children: [
+        TextField(
+          style: const TextStyle(color: Colors.white),
+          keyboardType: TextInputType.phone,
+          decoration: InputDecoration(labelText: lang.t('carplayNumber'), labelStyle: const TextStyle(color: ZcColors.sub)),
+          onChanged: (value) {
+            _msgTo = value;
+            _syncDash();
+          },
+        ),
+        TextField(
+          style: const TextStyle(color: Colors.white),
+          decoration: InputDecoration(labelText: lang.t('carplayMessageHint'), labelStyle: const TextStyle(color: ZcColors.sub)),
+          onChanged: (value) {
+            _msgBody = value;
+            _syncDash();
+          },
+        ),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          onPressed: () => unawaited(_sendMessage()),
+          style: FilledButton.styleFrom(backgroundColor: ZcColors.red, foregroundColor: Colors.white),
+          icon: const Icon(Icons.send_rounded),
+          label: Text(lang.t('carplaySend')),
+        ),
+      ],
+    );
+  }
+
+  Widget _musicPage(ZcLang lang) {
+    final title = _music.title.isEmpty ? lang.t('carplayMusicEmpty') : _music.title;
+    return Column(
+      children: [
+        Text(title, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+        if (_music.artist.isNotEmpty) Text(_music.artist, style: const TextStyle(color: ZcColors.sub)),
+        if (!_music.allowed) Text(lang.t('carplayMusicDenied'), style: const TextStyle(color: ZcColors.gold)),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton(onPressed: () => unawaited(_runMusic('previous')), icon: const Icon(Icons.skip_previous_rounded, color: Colors.white, size: 32)),
+            IconButton(
+              onPressed: () => unawaited(_runMusic(_music.playing ? 'pause' : 'play')),
+              icon: Icon(_music.playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded, color: Colors.white, size: 48),
+            ),
+            IconButton(onPressed: () => unawaited(_runMusic('next')), icon: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 32)),
+          ],
+        ),
+        TextButton(onPressed: () => unawaited(_launch(CarPlayApp.music)), child: Text(lang.t('carplayOpenApp'))),
+      ],
+    );
+  }
+
+  Widget _openExternal(ZcLang lang) {
+    final app = switch (_page) {
+      'podcasts' => CarPlayApp.podcasts,
+      'calendar' => CarPlayApp.calendar,
+      'books' => CarPlayApp.books,
+      'maps' => CarPlayApp.maps,
+      _ => CarPlayApp.settings,
+    };
+    return FilledButton(
+      onPressed: () => unawaited(_launch(app)),
+      style: FilledButton.styleFrom(backgroundColor: ZcColors.red, foregroundColor: Colors.white),
+      child: Text(lang.t('carplayOpenApp')),
     );
   }
 }

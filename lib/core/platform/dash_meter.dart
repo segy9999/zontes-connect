@@ -36,6 +36,8 @@ double? _destLat;
 double? _destLng;
 String? _destName;
 String _layout = 'split';
+String? _carplayPanel;
+String _carplayDetail = '';
 StreamSubscription<Position>? _speedSub;
 Timer? _telemTimer;
 var _telemBusy = false;
@@ -85,6 +87,20 @@ Future<void> _rememberSplit() async {
 Future<String> loadDashLayout() async {
   final saved = (await SharedPreferences.getInstance()).getString(dashLayoutKey);
   return dashLayoutName(saved);
+}
+
+/// صفحة CarPlay المفتوحة تتبعت للشاشة بدل العداد لحد ما المستخدم يخرج منها.
+void showCarPlayOnDash(String panel, String detail) {
+  _carplayPanel = panel;
+  _carplayDetail = detail;
+  unawaited(_pushMeter());
+}
+
+void clearCarPlayOnDash() {
+  if (_carplayPanel == null && _carplayDetail.isEmpty) return;
+  _carplayPanel = null;
+  _carplayDetail = '';
+  unawaited(_pushMeter());
 }
 
 Future<void> setDashLayout(String layout) async {
@@ -327,6 +343,12 @@ Future<String?> _resolveEncoderImage() async {
 Future<void> _pushMeter({bool reloadImage = false}) async {
   if (reloadImage) _encoderImage = await _resolveEncoderImage();
   final face = dashFaceFor(_style);
+  final panel = _carplayPanel;
+  final layout = panel == null
+      ? _layout
+      : panel == 'maps'
+          ? 'map'
+          : 'carplay';
   await setCarbitMeter(
     speedKmh: _speedKmh,
     rpm: _rpm,
@@ -338,9 +360,11 @@ Future<void> _pushMeter({bool reloadImage = false}) async {
     destinationLat: _destLat,
     destinationLng: _destLng,
     destinationName: _destName,
-    layout: _layout,
+    layout: layout,
     theme: face.id,
     accent: face.accent,
     fill: face.fill,
+    panel: panel ?? 'home',
+    detail: _carplayDetail,
   );
 }

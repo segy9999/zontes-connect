@@ -150,6 +150,8 @@
 	</dict>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>اختيار صورة خلفية العداد</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>عشان زرار الموسيقى في CarPlay يشغّل ويوقف أغاني الآيفون على الشاشة</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
@@ -160,6 +162,13 @@
 		<string>prefs</string>
 		<string>comgooglemaps</string>
 		<string>googlechromes</string>
+		<string>music</string>
+		<string>maps</string>
+		<string>podcasts</string>
+		<string>calshow</string>
+		<string>ibooks</string>
+		<string>sms</string>
+		<string>tel</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

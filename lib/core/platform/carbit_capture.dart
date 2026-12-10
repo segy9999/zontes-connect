@@ -69,9 +69,11 @@ Future<void> setCarbitMeter({
   String theme = 'vice',
   int accent = 0xFF4FA3,
   int fill = 0x1A0A14,
+  String panel = 'home',
+  String detail = '',
 }) async {
   if (!Platform.isIOS) return;
-  final mode = layout == 'map' || layout == 'gauge' ? layout : 'split';
+  final mode = layout == 'map' || layout == 'gauge' || layout == 'carplay' ? layout : 'split';
   try {
     await _channel.invokeMethod<void>('meter', {
       'speedKmh': speedKmh,
@@ -88,8 +90,37 @@ Future<void> setCarbitMeter({
       'theme': theme,
       'accent': accent,
       'fill': fill,
+      'panel': panel,
+      'detail': detail,
     });
   } catch (_) {}
+}
+
+class NowPlaying {
+  const NowPlaying({required this.title, required this.artist, required this.playing, required this.allowed});
+
+  final String title;
+  final String artist;
+  final bool playing;
+  final bool allowed;
+
+  static const empty = NowPlaying(title: '', artist: '', playing: false, allowed: true);
+}
+
+Future<NowPlaying> carPlayMusic(String command) async {
+  if (!Platform.isIOS) return NowPlaying.empty;
+  try {
+    final raw = await _channel.invokeMethod<Object?>('music', {'command': command});
+    if (raw is! Map) return NowPlaying.empty;
+    return NowPlaying(
+      title: raw['title'] as String? ?? '',
+      artist: raw['artist'] as String? ?? '',
+      playing: raw['playing'] == true,
+      allowed: raw['allowed'] != false,
+    );
+  } catch (_) {
+    return NowPlaying.empty;
+  }
 }
 
 class DashPlace {

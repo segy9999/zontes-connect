@@ -1,6 +1,7 @@
 import AVKit
 import Darwin
 import Flutter
+import MediaPlayer
 import Network
 import UIKit
 
@@ -80,6 +81,9 @@ import UIKit
       case "airplay":
         DashRoute.presentAirPlay()
         result(nil)
+      case "music":
+        let name = (call.arguments as? [String: Any])?["command"] as? String ?? "state"
+        DashRoute.music(name, result: result)
       case "meter":
         let args = call.arguments as? [String: Any]
         let speed = (args?["speedKmh"] as? NSNumber)?.intValue ?? 0
@@ -111,7 +115,9 @@ import UIKit
           layout: layout,
           theme: theme,
           accent: accent,
-          fill: fill
+          fill: fill,
+          panel: args?["panel"] as? String ?? "home",
+          detail: args?["detail"] as? String ?? ""
         )
         result(nil)
       case "searchPlaces":
@@ -257,6 +263,41 @@ enum DashRoute {
       }
       DispatchQueue.main.async { result(text) }
     }.resume()
+  }
+
+  /// تشغيل وإيقاف وتتبع أغنية مكتبة الموسيقى. دي مش جلسة CarPlay بتاعة أبل، دي مشغّل الآيفون نفسه.
+  static func music(_ command: String, result: @escaping FlutterResult) {
+    MPMediaLibrary.requestAuthorization { status in
+      DispatchQueue.main.async {
+        let player = MPMusicPlayerController.systemMusicPlayer
+        guard status == .authorized else {
+          result(["title": "", "artist": "", "playing": false, "allowed": false])
+          return
+        }
+        switch command {
+        case "play":
+          if player.nowPlayingItem == nil, let items = MPMediaQuery.songs().items, !items.isEmpty {
+            player.setQueue(with: MPMediaItemCollection(items: items))
+          }
+          player.play()
+        case "pause":
+          player.pause()
+        case "next":
+          player.skipToNextItem()
+        case "previous":
+          player.skipToPreviousItem()
+        default:
+          break
+        }
+        let item = player.nowPlayingItem
+        result([
+          "title": item?.title ?? "",
+          "artist": item?.artist ?? "",
+          "playing": player.playbackState == .playing,
+          "allowed": true,
+        ])
+      }
+    }
   }
 
   /// قائمة AirPlay بتاعة النظام. الآيفون هو اللي بيوصّل بالشاشة، من غير ما نعيد بروتوكول الاقتران.

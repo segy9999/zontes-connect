@@ -43,6 +43,8 @@ final class CarbitH264Capture: NSObject {
   private var fillRGB = (CGFloat(0.10), CGFloat(0.04), CGFloat(0.08))
   private var background: CGImage?
   private var projection = "split"
+  private var carplayPanel = "home"
+  private var carplayDetail = ""
   private var mapCenter: CLLocationCoordinate2D?
   private var course: CLLocationDirection = -1
   private var mapImage: CGImage?
@@ -117,7 +119,9 @@ final class CarbitH264Capture: NSObject {
     layout: String = "split",
     theme: String = "vice",
     accent: Int = 0xFF4FA3,
-    fill: Int = 0x1A0A14
+    fill: Int = 0x1A0A14,
+    panel: String = "home",
+    detail: String = ""
   ) {
     let clamped = min(350, max(0, speedKmh))
     let turns = min(20000, max(0, rpm))
@@ -141,9 +145,12 @@ final class CarbitH264Capture: NSObject {
     let readingChanged = self.speedKmh != previousSpeed || self.rpm != previousRpm
     self.frontBar = bar(frontBar)
     self.rearBar = bar(rearBar)
-    let nextLayout = layout == "map" || layout == "gauge" ? layout : "split"
+    let nextLayout = layout == "map" || layout == "gauge" || layout == "carplay" ? layout : "split"
     let layoutChanged = nextLayout != projection
     projection = nextLayout
+    let panelChanged = panel != carplayPanel || detail != carplayDetail
+    carplayPanel = panel.isEmpty ? "home" : panel
+    carplayDetail = detail
     let nextAccent = rgb(accent)
     let nextFill = rgb(fill)
     let themeChanged = theme != themeName
@@ -172,7 +179,7 @@ final class CarbitH264Capture: NSObject {
     }
     let pathChanged = backgroundPath != storedPath
     if pathChanged { storedPath = backgroundPath }
-    if readingChanged { forceNextKey = true }
+    if readingChanged || panelChanged { forceNextKey = true }
     let center = mapCenter
     let dest = destination
     lock.unlock()
@@ -377,6 +384,11 @@ final class CarbitH264Capture: NSObject {
 
     let canvas = CGSize(width: CGFloat(width), height: CGFloat(height))
     let layout = readLayout()
+    if layout.projection == "carplay" {
+      drawCarPlay(in: context, canvas: canvas, panel: layout.panel, detail: layout.detail, speed: layout.speed)
+      flipRows(pixel)
+      return
+    }
     context.setFillColor(CGColor(red: layout.fill.0, green: layout.fill.1, blue: layout.fill.2, alpha: 1))
     context.fill(CGRect(origin: .zero, size: canvas))
     let gaugeOnly = layout.projection == "gauge"
@@ -447,11 +459,13 @@ final class CarbitH264Capture: NSObject {
     course: CLLocationDirection,
     theme: String,
     accent: (CGFloat, CGFloat, CGFloat),
-    fill: (CGFloat, CGFloat, CGFloat)
+    fill: (CGFloat, CGFloat, CGFloat),
+    panel: String,
+    detail: String
   ) {
     lock.lock()
     defer { lock.unlock() }
-    return (projection, speedKmh, rpm, frontBar, rearBar, course, themeName, accentRGB, fillRGB)
+    return (projection, speedKmh, rpm, frontBar, rearBar, course, themeName, accentRGB, fillRGB, carplayPanel, carplayDetail)
   }
 
   private func mapPanel(canvas: CGSize, mapOnly: Bool) -> CGRect {
@@ -656,6 +670,40 @@ final class CarbitH264Capture: NSObject {
     draw("km/h", at: CGPoint(x: box.maxX - 62, y: box.midY + 10), size: canvas.height * 0.04, context: context, color: ink, center: false)
     draw(rpmText(rpm), at: CGPoint(x: box.minX + 14, y: box.midY - box.height * 0.22), size: canvas.height * 0.045, context: context, color: ink, center: false)
     draw(tireLine(front: front, rear: rear), at: CGPoint(x: box.minX + 14, y: box.minY + 10), size: canvas.height * 0.04, context: context, color: ink, center: false)
+  }
+
+  /// صفحة CarPlay اللي الآيفون مفتوحها: الشبكة أو الهاتف أو الرسائل أو الموسيقى، وتتبعت للشاشة.
+  private func drawCarPlay(in context: CGContext, canvas: CGSize, panel: String, detail: String, speed: Int) {
+    context.setFillColor(CGColor(red: 0.04, green: 0.05, blue: 0.07, alpha: 1))
+    context.fill(CGRect(origin: .zero, size: canvas))
+    let ink = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+    let titles = [
+      "home": "CarPlay",
+      "phone": "الهاتف",
+      "messages": "الرسائل",
+      "music": "الموسيقى",
+      "maps": "الخريطة",
+      "podcasts": "بودكاست",
+      "calendar": "التقويم",
+      "books": "الكتب",
+      "settings": "الإعدادات",
+    ]
+    let title = titles[panel] ?? "CarPlay"
+    draw(title, at: CGPoint(x: canvas.width * 0.5, y: canvas.height * 0.72), size: canvas.height * 0.09, context: context, color: ink, center: true)
+    if !detail.isEmpty {
+      draw(detail, at: CGPoint(x: canvas.width * 0.5, y: canvas.height * 0.56), size: canvas.height * 0.07, context: context, color: ink, center: true)
+    } else if panel == "home" {
+      let names = ["الهاتف", "الموسيقى", "الخريطة", "الرسائل", "بودكاست", "الكتب", "التقويم", "الإعدادات"]
+      for (index, name) in names.enumerated() {
+        let col = index % 4
+        let row = index / 4
+        let x = canvas.width * (0.18 + CGFloat(col) * 0.2)
+        let y = canvas.height * (0.62 - CGFloat(row) * 0.22)
+        draw(name, at: CGPoint(x: x, y: y), size: canvas.height * 0.045, context: context, color: ink, center: true)
+      }
+    }
+    draw("\(speed)", at: CGPoint(x: canvas.width * 0.12, y: canvas.height * 0.16), size: canvas.height * 0.08, context: context, color: ink, center: true)
+    draw("km/h", at: CGPoint(x: canvas.width * 0.12, y: canvas.height * 0.08), size: canvas.height * 0.04, context: context, color: ink, center: true)
   }
 
   private func drawRpm(in context: CGContext, gauge: CGRect, rpm: Int, accent: (CGFloat, CGFloat, CGFloat)) {
