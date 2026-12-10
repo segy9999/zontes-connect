@@ -1,4 +1,5 @@
 import AVKit
+import CoreLocation
 import Darwin
 import Flutter
 import MediaPlayer

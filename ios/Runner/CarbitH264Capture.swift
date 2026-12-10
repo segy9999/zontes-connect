@@ -580,15 +580,15 @@ final class CarbitH264Capture: NSObject {
       pin.title = destinationName.isEmpty ? nil : destinationName
       map.addAnnotation(pin)
     }
-    guard let center else {
+    guard let rider = center else {
       if let destination {
         map.setCamera(MKMapCamera(lookingAtCenter: destination, fromDistance: 1400, pitch: 0, heading: 0), animated: false)
       }
       captureMap()
       return
     }
-    applyCamera(on: map, center: center)
-    if destination == nil {
+    applyCamera(on: map, center: rider)
+    guard let goal = destination else {
       directions?.cancel()
       map.removeOverlays(map.overlays)
       captureMap()
@@ -603,7 +603,7 @@ final class CarbitH264Capture: NSObject {
     let moved: Bool
     if let routeAnchor {
       moved = CLLocation(latitude: routeAnchor.latitude, longitude: routeAnchor.longitude)
-        .distance(from: CLLocation(latitude: center.latitude, longitude: center.longitude)) > 40
+        .distance(from: CLLocation(latitude: rider.latitude, longitude: rider.longitude)) > 40
     } else {
       moved = true
     }
@@ -613,12 +613,12 @@ final class CarbitH264Capture: NSObject {
     }
     directions?.cancel()
     let request = MKDirections.Request()
-    request.source = MKMapItem(placemark: MKPlacemark(coordinate: center))
-    request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
+    request.source = MKMapItem(placemark: MKPlacemark(coordinate: rider))
+    request.destination = MKMapItem(placemark: MKPlacemark(coordinate: goal))
     request.transportType = .automobile
     let lookup = MKDirections(request: request)
     directions = lookup
-    routeAnchor = center
+    routeAnchor = rider
     lookup.calculate { [weak self] response, _ in
       guard let self, !self.phoneRoute, let route = response?.routes.first else { return }
       let count = route.polyline.pointCount
@@ -628,7 +628,7 @@ final class CarbitH264Capture: NSObject {
       self.routeCoords = next
       self.lock.unlock()
       self.showRoute(on: map, coords: next)
-      self.applyCamera(on: map, center: center)
+      self.applyCamera(on: map, center: rider)
       self.captureMap()
     }
   }
