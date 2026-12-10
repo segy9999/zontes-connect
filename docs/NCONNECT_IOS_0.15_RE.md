@@ -135,8 +135,49 @@ Length is big-endian, max `0x2800`. The last byte is the sum of every byte from 
 
 Carbit control ports `10922` and `10920` sit in `CarbitLink`, which is the path the Flutter session already speaks. Yunmo `8200` is the second projection socket. The live session stays on Carbit until a dash answers on 8200.
 
-## 8) Still open
+## 8) Closed from the function bodies
 
-- Which Zontes screen answers video on Carbit `10930` and which one stays on Yunmo `8200`. The meter probes both.
-- The private URL inside `GoogleTiles.session`.
-- AirPlay pairing (`CarPlayPairSetupHandler` / SRP6a). That is the wireless dongle, not the Zontes TFT frame.
+198 protocol functions were disassembled (`CarbitLink`, `CarbitWire`, `YunmoH264Link`, `ZontesMeter`, `EyLinkTcp`/`EyLinkWire`, `GoogleTiles`, `RouteApi`, `ZontesTyres`). Gauge drawing and SwiftUI closures were named, not redrawn instruction by instruction.
+
+### Which socket is Zontes
+
+- Port `10930` (`0x2AB2`) is a Carbit probe. `probeLoop` connects with a 3 second timeout and sends `pxc(0x70000010, payload)`, the same hello command already in `carbitHelloCmd`.
+- Port `8200` (`0x2008`) is `YunmoH264Link.run`, 5 second connect. The only bike log that selects it is `Moto Morini X-Cape 1200 mở cổng Yunmo :8200`. Zontes 368 stays on Carbit (`10922` control, `10920` picture data, `10930` probe).
+- `accept` splits the incoming dash connection: `10922` → `control`, `10920` → `media`.
+- One `startBeat` call site passes exactly 2.0 seconds. A log string describes the CAR_DATA keepalive as 1.9 s. The binary has no `1.9` double.
+
+### Yunmo commands
+
+| Cmd | Where | Role |
+|-----|--------|------|
+| `0xB0` | `run`, once, right after connect | Size query. The failure log is `Gửi truy vấn kích thước Yunmo thất bại`. |
+| `0xA0` | `stop`, twice | Disconnect (`Ngắt kết nối Yunmo`). |
+
+Fallback size inside `run` when the dash flag is clear: `1024` × `464`, the 7" landscape line in the binary. Other H.264 sizes in strings: `640×352` and portrait `592×800`.
+
+### Carbit control switch
+
+`control` compares the command word against these values, in order: `0x103DF`, `0x10010`, `0x10350`, `0x103E0`, `0x10450`, `0x1062F`, `0x103A0`, `0x104A0`, `0x10600`, `0x10750`, `0x10630`.
+
+`0x10010` is the phone intro (`supportH264IFrame`). `0x10750` is the handshake. `0x10450` and `0x10630` are the clock. `sendVirtualInst` writes `pxc(0x204B0, …)`. `sendFront` writes the `enableAccessibility` JSON. `clientInfo` builds the intro with the RSA SPKI.
+
+### Google tiles session
+
+`GoogleTiles.session` posts JSON to `https://tile.googleapis.com/v1/createSession?key=` with `Content-Type: application/json` and `X-Ios-Bundle-Identifier: vn.tftlink.nconnect`. Fields recovered from the small-string immediates: `mapType`, `roadmap`, `language`, `vi-VN`, `region`, `styles`, plus style pieces `feature`, `element`, `geometry`, `stylers`, `road`, `water`, `labels.text.fill`, `labels.text.stroke`. Tiles are fetched from `https://tile.googleapis.com/v1/2dtiles/`. No `AIza` key is in the IPA. The worker prefix `https://nconnect-route.nconnect.workers.dev/tile/` is the other tile path.
+
+Routes stay `https://valhalla1.openstreetmap.de/route?json=` and `https://photon.komoot.io/api/?q=`, user agent `NConnect-iOS/0.4 (motorcycle display app)`.
+
+### EyLink wire (not the Zontes TFT)
+
+`makeCommandPacket` / `makeMediaPacket` both start `BB AA CC`.
+
+- Command: `BB AA CC | cmd | u32 0 | u32le payload length | payload`
+- Media: `BB AA CC | cmd | u16le seq | u16le checksum16 | u32le (frame length + 4) | u32le elapsedMs | frame`
+
+`buildTimeJson` is `{"fun":"time","data":{"timeZone":" … ","timeCode":"1","utctimestamp":"`. `ZontesMeter.startEyLinkTcp` is the Keeway-style path and passes port `11111`. The Zontes session does not speak this framing.
+
+## 9) Still not in the binary
+
+- The Google tiles API key. It is not a string in the IPA.
+- AirPlay pairing (`CarPlayPairSetupHandler`, `CarPlaySrp6aSession`). That is the wireless dongle, separate from the Zontes TFT frames, and it was not reimplemented.
+- Server answers from `nconnect-route.nconnect.workers.dev`. Those are not in the app.

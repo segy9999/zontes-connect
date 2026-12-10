@@ -19,6 +19,13 @@ void main() {
     expect(yunmoDecode(frame), isNull);
   });
 
+  test('size query and disconnect are the commands run and stop send', () {
+    expect(yunmoEncode(yunmoSizeQueryCmd, const []).elementAt(4), 0xB0);
+    expect(yunmoEncode(yunmoDisconnectCmd, const []).elementAt(4), 0xA0);
+    expect(yunmoDashWidth, 1024);
+    expect(yunmoDashHeight, 464);
+  });
+
   test('empty Yunmo payload is still a full header plus checksum', () {
     final frame = yunmoEncode(2, const []);
     expect(frame.length, 9);

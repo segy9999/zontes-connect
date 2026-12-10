@@ -7,6 +7,16 @@ import 'dart:typed_data';
 const yunmoMagic = 0xFE;
 const yunmoMaxPayload = 0x2800;
 
+/// `YunmoH264Link.run` يبعث هذا الأمر مرة واحدة بعد الاتصال على 8200.
+const yunmoSizeQueryCmd = 0xB0;
+
+/// `YunmoH264Link.stop` يبعث هذا الأمر مرتين قبل قطع السوكيت.
+const yunmoDisconnectCmd = 0xA0;
+
+/// المقاس الاحتياطي داخل `run` لشاشة 7 بوصة (1024×464) لما العلم مش متظبط.
+const yunmoDashWidth = 1024;
+const yunmoDashHeight = 464;
+
 class YunmoFrame {
   const YunmoFrame(this.cmd, this.payload);
 

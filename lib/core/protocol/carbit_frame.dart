@@ -23,6 +23,20 @@ const carbitNetCmd = 67408;
 /// IPA 0.15: log `0x10450` / مسار الساعة مع `0x10630`–`0x10631`.
 const carbitTimeCmd = 66640;
 
+/// أوامر `CarbitLink.control` اللي المقارنة عليها اتقرت من جسم الدالة.
+const carbitPhoneIntroCmd = 0x10010;
+const carbitSnWireCmd = 0x103e0;
+const carbitClockCmd = 0x10630;
+const carbitClockAltCmd = 0x1062f;
+const carbitCtrl103df = 0x103df;
+const carbitCtrl10350 = 0x10350;
+const carbitCtrl103a0 = 0x103a0;
+const carbitCtrl104a0 = 0x104a0;
+const carbitCtrl10600 = 0x10600;
+
+/// `sendVirtualInst` يبني الإطار بهذا الأمر. اللوج يسمّيه طلب الإطارات `0x204b0`.
+const carbitVirtualInstCmd = 0x204b0;
+
 /// الاسم المثبّت داخل `C0051Ao`، وليس اسم تطبيقنا.
 const carbitPackage = 'com.cfmoto.cfmotointernational';
 
